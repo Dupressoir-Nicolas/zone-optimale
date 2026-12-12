@@ -14,8 +14,8 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.0.2';
-const st = { profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
+const APP_VERSION = '1.1.0';
+const st = { mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
 function lsLoad() {
@@ -23,11 +23,12 @@ function lsLoad() {
     const o = JSON.parse(localStorage.getItem(LS) || 'null');
     if (!o) return;
     if (o.profile) st.profile = Z.normProfile(o.profile);
+    if (o.muscu) st.mu = MU.norm(o.muscu);
     (o.log || []).forEach(e => { if (e && e.id) st.log.set(e.id, e); });
     (o.well || []).forEach(w => { if (w && w.date) st.well.set(w.date, w); });
   } catch (e) { /* stockage indisponible */ }
 }
-function lsSave() { try { localStorage.setItem(LS, JSON.stringify({ profile: st.profile, log: [...st.log.values()], well: [...st.well.values()] })); } catch (e) { /* ignoré */ } }
+function lsSave() { try { localStorage.setItem(LS, JSON.stringify({ profile: st.profile, muscu: st.mu, log: [...st.log.values()], well: [...st.well.values()] })); } catch (e) { /* ignoré */ } }
 const idb = (() => {
   let dbp = null;
   function open() {
@@ -57,8 +58,8 @@ const idb = (() => {
   }
   return {
     all: async () => {
-      const [profile, log, well] = await Promise.all([run('kv', 'readonly', x => x.get('profile')), run('log', 'readonly', x => x.getAll()), run('well', 'readonly', x => x.getAll())]);
-      return { profile, log, well };
+      const [profile, log, well, muscu] = await Promise.all([run('kv', 'readonly', x => x.get('profile')), run('log', 'readonly', x => x.getAll()), run('well', 'readonly', x => x.getAll()), run('kv', 'readonly', x => x.get('muscu'))]);
+      return { profile, log, well, muscu };
     },
     put: (name, v, key) => run(name, 'readwrite', x => (key ? x.put(v, key) : x.put(v))),
     del: (name, key) => run(name, 'readwrite', x => x.delete(key))
@@ -99,6 +100,7 @@ async function initStore() {
   try {
     const o = await idb.all();
     if (o.profile) st.profile = Z.normProfile(o.profile);
+    if (o.muscu) st.mu = MU.norm(o.muscu);
     (o.log || []).forEach(e => { if (e && e.id) st.log.set(e.id, e); });
     (o.well || []).forEach(w => { if (w && w.date) st.well.set(w.date, w); });
   } catch (e) { idbFailed(); lsLoad(); }
@@ -613,6 +615,7 @@ function render() {
   if (v === 'aujourdhui') renderToday();
   else if (v === 'plan') renderPlan();
   else if (v === 'zones') renderZones();
+  else if (v === 'muscu') renderMuscu();
   else renderProgress();
   renderStatus();
 }
@@ -1443,15 +1446,16 @@ async function exportIcs() {
   await saveFile('Plan_home_trainer_cycle_' + p.cycle + '.ics', Z.icsCalendar(ev));
 }
 async function backup() {
-  const data = JSON.stringify({ app: 'zone-optimale', version: 1, exported: new Date().toISOString(), profile: st.profile, log: [...st.log.values()], well: [...st.well.values()] }, null, 1);
+  const data = JSON.stringify({ app: 'zone-optimale', version: 1, exported: new Date().toISOString(), profile: st.profile, muscu: st.mu, log: [...st.log.values()], well: [...st.well.values()] }, null, 1);
   await saveFile('Zone_Optimale_sauvegarde_' + Z.today() + '.json', data);
 }
 async function restore(file) {
   try {
     const o = JSON.parse(await file.text());
     if (!o || o.app !== 'zone-optimale') throw new Error();
-    confirmBox('Restaurer cette sauvegarde ?', `Elle contient ${(o.log || []).length} séances. Les séances déjà présentes avec le même identifiant seront remplacées.`, 'Restaurer', async () => {
+    confirmBox('Restaurer cette sauvegarde ?', `Elle contient ${(o.log || []).length} séances de vélo${o.muscu && o.muscu.log ? ' et ' + o.muscu.log.length + ' séances de muscu' : ''}. Les séances déjà présentes avec le même identifiant seront remplacées.`, 'Restaurer', async () => {
       st.profile = Z.normProfile(o.profile); await saveProfile();
+      if (o.muscu) { st.mu = MU.norm(o.muscu); await saveMu(); }
       for (const e of o.log || []) if (e && e.id) await saveEntry(e);
       for (const w of o.well || []) if (w && w.date) await saveWell(w);
       toast('Sauvegarde restaurée.'); render();
@@ -1523,6 +1527,14 @@ document.addEventListener('click', async ev => {
     case 'doupdate': if (st.updateReady) { st.updateReady.postMessage('skipWaiting'); toast('Mise à jour en cours…'); } break;
     case 'checkupdate': checkUpdate(); break;
     case 'ck-hr': answerHr(); break;
+    case 'mu-type': { const t = a.dataset.t; if (st.mu.draft && st.mu.draft.type === t) break; const go = () => { st.muType = t; st.mu.draft = muNewDraft(t); saveMu(); render(); }; if (muStarted(st.mu.draft)) confirmBox('Changer de séance ?', 'Les séries déjà cochées de cette séance seront effacées.', 'Changer', go); else go(); break; }
+    case 'mu-done': muToggleDone(a); break;
+    case 'mu-finish': await muFinish(); break;
+    case 'mu-reset': confirmBox('Remettre les cibles à zéro ?', 'Les séries non enregistrées de cette séance sont effacées et les charges reprennent tes cibles actuelles.', 'Remettre à zéro', async () => { st.mu.draft = muNewDraft(st.mu.draft ? st.mu.draft.type : 'lourd'); await saveMu(); render(); }); break;
+    case 'mu-rest': MUR.end += (+a.dataset.d || 30) * 1000; MUR.total += +a.dataset.d || 30; clearInterval(MUR.timer); MUR.timer = setInterval(muRestTick, 250); muRestTick(); break;
+    case 'mu-reststop': muRestStop(); break;
+    case 'mu-entry': ev.preventDefault(); muOpenEntry(a.dataset.id); break;
+    case 'mu-del': { const id = a.dataset.id; confirmBox('Supprimer cette séance de muscu ?', 'Elle disparaît de ton historique et de tes courbes. Tes cibles actuelles ne changent pas.', 'Supprimer', async () => { st.mu.log = st.mu.log.filter(e => e.id !== id); await saveMu('Séance supprimée.'); render(); }); break; }
   }
 });
 document.addEventListener('submit', async ev => {
@@ -1546,6 +1558,8 @@ document.addEventListener('submit', async ev => {
     await submitEnd(f);
   } else if (f.id === 'impform') {
     await saveImport(f);
+  } else if (f.id === 'muform') {
+    await muSubmit(f);
   } else if (f.id === 'entform') {
     const e = st.log.get(f.dataset.id), fd = new FormData(f);
     if (!e) return;
@@ -1564,6 +1578,7 @@ document.addEventListener('input', ev => {
     if (!st.endTouched && st.endCtx) { const sg = Z.suggestResult(st.endCtx.w.expRpe, v, st.endCtx.completed); const r = $(`#resRadios input[value="${sg}"]`); if (r) r.checked = true; }
   }
   if (t.matches('#resRadios input')) st.endTouched = true;
+  if (t.matches('.muset [data-k]')) { const r = muSetFrom(t); if (r) { const k = t.dataset.k; r.s[k] = k === 'rir' ? (t.value === '' ? '' : +t.value) : num(t.value, r.s[k]); saveMuSoon(); } }
 });
 document.addEventListener('change', async ev => {
   const t = ev.target;
@@ -1605,7 +1620,7 @@ document.addEventListener('keydown', ev => {
     else if (/^[0-9]$/.test(ev.key) && !inInput && PL.prompt) { const i = $('#pl-hr'); i.focus(); }
     return;
   }
-  if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('tr.click')) openEntry(ev.target.dataset.id);
+  if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('tr.click')) { if (ev.target.dataset.act === 'mu-entry') muOpenEntry(ev.target.dataset.id); else openEntry(ev.target.dataset.id); }
 });
 document.addEventListener('pointermove', ev => {
   const pb = ev.target.closest && ev.target.closest('.pb');
@@ -1625,8 +1640,176 @@ document.addEventListener('drop', ev => { const d = ev.target.closest && ev.targ
 dlg().addEventListener('close', () => { st.endTouched = false; hideTip(); });
 window.addEventListener('resize', () => { if (PL.on) { drawStrip(); plDraw(); } });
 
+/* ================= Muscu (top set + backoffs) ================= */
+const muFr = n => MU.fr(n);
+const muKg = (id, kg) => (MU.EXERCISES[id].lest && !kg ? 'sans lest' : muFr(kg) + ' kg');
+const SETN = { top: 'Top set', back: 'Backoff', vol: 'Série' };
+let muSaveT = 0;
+async function saveMu(msg) { await persist('kv', st.mu, 'muscu'); if (msg) toast(msg); }
+function saveMuSoon() { clearTimeout(muSaveT); muSaveT = setTimeout(() => saveMu(), 400); }
+function muNewDraft(type) {
+  return { type, date: Z.today(), ex: MU.plan(st.mu, type).map(p => ({ id: p.id, warm: p.warm, sets: p.sets.map(s => Object.assign({}, s, { done: false, rir: '' })) })) };
+}
+const muStarted = d => !!d && d.ex.some(e => e.sets.some(s => s.done));
+function muDraft() {
+  const m = st.mu, t = Z.today();
+  if (m.draft && (m.draft.date === t || muStarted(m.draft))) return m.draft;
+  m.draft = muNewDraft(st.muType || MU.suggest(m, t, ((new Date().getDay() + 6) % 7) + 1, Z.mondayOf));
+  return m.draft;
+}
+const MUR = { end: 0, timer: 0, total: 0 };
+function muRest(sec, label) {
+  audio();
+  MUR.end = Date.now() + sec * 1000; MUR.total = sec; MUR.label = label || 'Repos';
+  clearInterval(MUR.timer); MUR.timer = setInterval(muRestTick, 250); muRestTick();
+}
+function muRestStop() { clearInterval(MUR.timer); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; }
+function muRestTick() {
+  let b = $('#murest');
+  if (!b) { b = document.createElement('div'); b.id = 'murest'; b.className = 'murest'; document.body.appendChild(b); }
+  const left = Math.max(0, Math.ceil((MUR.end - Date.now()) / 1000));
+  b.hidden = false;
+  b.innerHTML = `<div><span>${esc(MUR.label)}</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b></div><div class="row"><button class="btn sm" data-act="mu-rest" data-d="30">+30 s</button><button class="btn sm" data-act="mu-reststop">${left ? 'Passer' : 'Fermer'}</button></div><i style="width:${MUR.total ? (1 - left / MUR.total) * 100 : 100}%"></i>`;
+  if (left === 10 && !MUR.warned) { MUR.warned = true; beep(880, 0.1, 0.2); }
+  if (left > 10) MUR.warned = false;
+  if (!left) {
+    clearInterval(MUR.timer);
+    b.classList.add('go');
+    if (actx) { beepAt(988, 0.18, 0.3, actx.currentTime); beepAt(988, 0.18, 0.3, actx.currentTime + 0.3); beepAt(1319, 0.35, 0.3, actx.currentTime + 0.6); }
+    speak('Repos terminé. Série suivante.');
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* ignoré */ }
+  } else b.classList.remove('go');
+}
+function muSetRow(id, ei, si, s, type) {
+  const rule = s.t === 'top' ? 'RIR 1 à 2' : s.t === 'back' ? 'RIR 1 à 2' : s.last ? 'échec toléré' : 'pas d’échec';
+  const n = s.t === 'top' ? 'Top set' : s.t === 'back' ? 'Backoff ' + si : 'Série ' + (si + 1);
+  return `<div class="muset${s.done ? ' done' : ''}${s.t === 'top' ? ' top' : ''}" data-e="${ei}" data-s="${si}">
+    <div class="mulab"><b>${esc(n)}</b><small>${esc(rule)}</small></div>
+    <label><span>${MU.EXERCISES[id].lest ? 'Lest kg' : 'kg / haltère'}</span><input type="number" inputmode="decimal" step="0.25" min="0" max="200" data-k="kg" value="${s.kg}"></label>
+    <label><span>Reps</span><input type="number" inputmode="numeric" step="1" min="0" max="50" data-k="reps" value="${s.reps}"></label>
+    <label><span>RIR</span><select data-k="rir"><option value=""${s.rir === '' || s.rir == null ? ' selected' : ''}>?</option>${[0, 1, 2, 3].map(v => `<option value="${v}"${String(s.rir) === String(v) ? ' selected' : ''}>${v === 0 ? '0 échec' : v === 3 ? '3+' : v}</option>`).join('')}</select></label>
+    <button type="button" class="muok" data-act="mu-done" aria-pressed="${!!s.done}" aria-label="Série faite">${s.done ? '✓' : 'Fait'}</button>
+  </div>`;
+}
+function renderMuscu() {
+  const el = $('#v-muscu'), m = st.mu, d = muDraft(), type = d.type, T = MU.TYPES[type];
+  const lourd = m.log.filter(e => e.type === 'lourd').length, vol = m.log.length - lourd;
+  const log = m.log.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.ts - b.ts));
+  el.innerHTML = `
+  <div class="hero"><div class="wrap">
+    <div class="day"><h1>Muscu</h1><span class="chip">Lundi lourd</span><span class="chip">Vendredi volume</span>${muStarted(d) && d.date !== Z.today() ? `<span class="chip jaune">Commencée le ${esc(Z.frDay(d.date))}</span>` : ''}</div>
+    <div class="seg" role="group" aria-label="Type de séance">${Object.keys(MU.TYPES).map(k => `<button type="button" data-act="mu-type" data-t="${k}" aria-pressed="${k === type}">${esc(MU.TYPES[k].name)}</button>`).join('')}</div>
+    <p class="goal">${esc(T.rule)} Tempo : 3 s en descente, pause en bas, remontée explosive.</p>
+  </div></div>
+  <div class="sec"><div class="wrap mulist">
+    ${d.ex.map((e, ei) => { const X = MU.EXERCISES[e.id]; return `<article class="muex">
+      <div class="muh"><h2>${ei + 1}. ${esc(X.name)}</h2><span class="small muted">${esc(X.tempo)}</span></div>
+      <p class="muwarm"><b>Échauffement</b> ${e.warm.map(w => esc(muKg(e.id, w.kg)) + ' × ' + w.reps).join(' · ')}</p>
+      ${e.sets.map((s, si) => muSetRow(e.id, ei, si, s, type)).join('')}
+    </article>`; }).join('')}
+    <div class="row"><button class="btn go" data-act="mu-finish">Terminer la séance</button><button class="btn quiet" data-act="mu-reset">Remettre les cibles à zéro</button></div>
+    <p class="small muted">Touche « Fait » après chaque série : le minuteur de repos démarre (3 min 30 après le top set, 2 min 30 entre les backoffs, 2 min en volume).</p>
+  </div></div>
+  <div class="sec"><div class="wrap cols">
+    <div><h2>Prochaine séance lourde</h2><p class="lead">Les cibles avancent toutes seules après chaque séance lourde réussie.</p>
+      <table class="stack"><thead><tr><th>Exercice</th><th>Top set</th><th>Backoffs</th><th class="n">1RM estimé</th></tr></thead><tbody>
+      ${MU.exList(m).map(id => { const x = m.ex[id]; return `<tr><td>${esc(MU.EXERCISES[id].short)}</td><td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}</td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}</td><td class="n">${fr1(MU.e1rm(MU.total(m, id, x.top.kg), x.top.reps))} kg</td></tr>`; }).join('')}
+      </tbody></table>
+      <p class="small muted" style="margin-top:8px">1RM estimé = charge × (1 + reps / 30). Pour les dips et les tractions, la charge = poids de corps (${muFr(m.bw)} kg) + lest.</p>
+    </div>
+    <div><h2>Tes séances</h2><div class="tiles"><div class="tile"><span>Séances lourdes</span><b>${lourd}</b></div><div class="tile"><span>Séances volume</span><b>${vol}</b></div></div></div>
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <h2>Maxes estimés</h2><p class="lead">Ta meilleure série de chaque séance, convertie en 1RM estimé.</p>
+    ${log.some(e => Object.keys(e.ex).length) ? `<div class="cols">${MU.ORDER.filter(id => log.some(e => e.ex[id])).map(id => `<div><h3>${esc(MU.EXERCISES[id].short)}</h3><div class="chart" id="mu-c-${id}"></div></div>`).join('')}</div>` : '<div class="empty">Tes courbes apparaîtront après ta première séance enregistrée.</div>'}
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <h2>Historique muscu</h2>
+    ${log.length ? `<div class="scroll"><table class="stack hist"><thead><tr><th>Date</th><th>Séance</th>${MU.ORDER.map(id => `<th>${esc(MU.EXERCISES[id].short)}</th>`).join('')}</tr></thead><tbody>
+      ${log.slice().reverse().map(e => `<tr class="click" data-act="mu-entry" data-id="${esc(e.id)}" tabindex="0"><td>${esc(Z.frDay(e.date))}</td><td>${esc(MU.TYPES[e.type].name)}</td>${MU.ORDER.map(id => `<td>${e.ex[id] ? esc(MU.setTxt(e.ex[id].sets.find(s => s.t === 'top') || e.ex[id].sets[0])) : ''}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">Aucune séance de muscu enregistrée pour l’instant.</div>'}
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <h2>Réglages muscu</h2><p class="lead">Corrige ici une cible si tu as changé de charge sans l’appli.</p>
+    <form id="muform" class="muform">
+      <div class="grid2"><label class="f">Poids de corps (kg)<input name="bw" type="number" inputmode="decimal" step="0.1" min="30" max="200" value="${m.bw}"></label>
+      <label class="f mucheck"><span><input type="checkbox" name="trac"${m.trac ? ' checked' : ''}> Tractions lestées dans les séances</span></label></div>
+      ${MU.ORDER.map(id => { const x = m.ex[id], L = MU.EXERCISES[id].lest ? 'lest' : 'kg / haltère'; return `<fieldset><legend>${esc(MU.EXERCISES[id].name)}</legend><div class="grid2">
+        <label class="f">Top set, ${L}<input name="${id}-tk" type="number" inputmode="decimal" step="0.25" min="0" value="${x.top.kg}"></label>
+        <label class="f">Top set, reps<input name="${id}-tr" type="number" inputmode="numeric" min="1" max="30" value="${x.top.reps}"></label>
+        <label class="f">Backoffs, ${L}<input name="${id}-bk" type="number" inputmode="decimal" step="0.25" min="0" value="${x.back.kg}"></label>
+        <label class="f">Backoffs, reps<input name="${id}-br" type="number" inputmode="numeric" min="1" max="30" value="${x.back.reps}"></label>
+        <label class="f">Nombre de backoffs<input name="${id}-bs" type="number" inputmode="numeric" min="1" max="5" value="${x.back.sets}"></label></div></fieldset>`; }).join('')}
+      <div class="row"><button class="btn" type="submit">Enregistrer les réglages</button></div>
+    </form>
+  </div></div>`;
+  for (const id of MU.ORDER) {
+    const c = $('#mu-c-' + id); if (!c) continue;
+    const pts = log.filter(e => e.ex[id]);
+    lineChart(c, { xs: pts.map(e => Z.daysBetween(pts[0].date, e.date)), xLabel: (i, l) => l ? Z.frDate(pts[i].date) + ', ' + MU.TYPES[pts[i].type].name.toLowerCase() : Z.frDay(pts[i].date),
+      series: [{ name: MU.EXERCISES[id].lest ? '1RM total' : '1RM / haltère', color: 'var(--s1)', vals: pts.map(e => e.ex[id].e1rm) }],
+      h: 190, fmt: v => fr1(v), fmtTip: v => fr1(v) + ' kg', dots: true, aria: '1RM estimé au ' + MU.EXERCISES[id].short + ', séance après séance' });
+  }
+}
+function muSetFrom(target) {
+  const row = target.closest('.muset'), d = st.mu.draft;
+  if (!row || !d) return null;
+  return { row, s: d.ex[+row.dataset.e].sets[+row.dataset.s], e: d.ex[+row.dataset.e], ei: +row.dataset.e, si: +row.dataset.s };
+}
+function muToggleDone(a) {
+  const r = muSetFrom(a); if (!r) return;
+  const d = st.mu.draft;
+  r.s.done = !r.s.done;
+  r.row.classList.toggle('done', r.s.done);
+  a.setAttribute('aria-pressed', r.s.done); a.textContent = r.s.done ? '✓' : 'Fait';
+  saveMuSoon();
+  if (!r.s.done) return;
+  const lastSet = r.si === r.e.sets.length - 1, lastEx = r.ei === d.ex.length - 1;
+  if (lastSet && lastEx) { muRestStop(); toast('Dernière série faite : touche « Terminer la séance ».'); return; }
+  const next = lastSet ? 'Prochain exercice : ' + MU.EXERCISES[d.ex[r.ei + 1].id].short : 'Repos';
+  muRest(lastSet ? 180 : MU.REST[r.s.t], next);
+}
+async function muFinish() {
+  const m = st.mu, d = m.draft;
+  if (!muStarted(d)) { toast('Coche au moins une série avant de terminer.'); return; }
+  const date = d.date <= Z.today() ? d.date : Z.today();
+  const res = MU.finish(m, d.type, d, date, uid());
+  m.log.push(res.entry);
+  if (d.type === 'lourd') m.ex = res.next;
+  m.draft = null; st.muType = null;
+  muRestStop();
+  await saveMu();
+  render();
+  const rows = Object.keys(res.entry.ex).map(id => {
+    const x = m.ex[id], w = res.why[id];
+    return `<tr><td><b>${esc(MU.EXERCISES[id].short)}</b><br><small class="muted">1RM estimé ${fr1(res.entry.ex[id].e1rm)} kg</small></td>${d.type === 'lourd' ? `<td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}<br><small class="muted">${esc(w.top)}</small></td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}<br><small class="muted">${esc(w.back)}</small></td>` : ''}</tr>`;
+  }).join('');
+  openDialog(`<div class="dh"><div><div class="small muted">Séance enregistrée</div><h2>${esc(MU.TYPES[d.type].name)}</h2></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>
+    <div class="db">${d.type === 'lourd' ? '<p>Tes cibles pour la prochaine séance lourde :</p>' : '<p>Séance volume notée. Les cibles avancent après la séance lourde de lundi.</p>'}
+    <div class="scroll"><table class="stack"><thead><tr><th>Exercice</th>${d.type === 'lourd' ? '<th>Top set</th><th>Backoffs</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="row"><button class="btn go" data-act="close">OK</button></div></div>`);
+}
+function muOpenEntry(id) {
+  const e = st.mu.log.find(x => x.id === id); if (!e) return;
+  openDialog(`<div class="dh"><div><div class="small muted">${esc(cap(Z.frDate(e.date)))}</div><h2>${esc(MU.TYPES[e.type].name)}</h2></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>
+    <div class="db">${Object.keys(e.ex).map(xid => `<div><h3>${esc(MU.EXERCISES[xid].name)}</h3><p class="small muted">1RM estimé ${fr1(e.ex[xid].e1rm)} kg</p><ul class="musets">${e.ex[xid].sets.map(s => `<li>${esc(SETN[s.t])} : ${esc(MU.setTxt(Object.assign({}, s, { kg: s.kg })))}</li>`).join('')}</ul></div>`).join('')}
+    <div class="row"><button class="btn quiet" data-act="mu-del" data-id="${esc(e.id)}">Supprimer cette séance</button><button class="btn" data-act="close">Fermer</button></div></div>`);
+}
+async function muSubmit(f) {
+  const fd = new FormData(f), m = st.mu;
+  m.bw = num(fd.get('bw'), m.bw); m.trac = !!fd.get('trac');
+  for (const id of MU.ORDER) {
+    const x = m.ex[id];
+    x.top = { kg: Math.max(0, num(fd.get(id + '-tk'), x.top.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-tr'), x.top.reps))) };
+    x.back = { kg: Math.max(0, num(fd.get(id + '-bk'), x.back.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-br'), x.back.reps))), sets: Z.clamp(Math.round(num(fd.get(id + '-bs'), x.back.sets)), 1, 5) };
+  }
+  st.mu = MU.norm(m);
+  if (!muStarted(st.mu.draft)) st.mu.draft = null;
+  await saveMu('Réglages muscu enregistrés.'); render();
+}
+
 /* ================= Navigation ================= */
-const VIEWS = ['aujourdhui', 'plan', 'zones', 'progres'];
+const VIEWS = ['aujourdhui', 'plan', 'zones', 'progres', 'muscu'];
 function route() {
   const h = location.hash.slice(1);
   st.view = VIEWS.includes(h) ? h : 'aujourdhui';
