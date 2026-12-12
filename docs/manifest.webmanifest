@@ -1,0 +1,20 @@
+{
+  "name": "Zone Optimale",
+  "short_name": "Zone Optimale",
+  "description": "Entraînement vélo sur home trainer guidé par la fréquence cardiaque.",
+  "lang": "fr",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#15191e",
+  "theme_color": "#15191e",
+  "categories": ["fitness", "health", "sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
