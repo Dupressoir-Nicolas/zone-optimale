@@ -136,6 +136,11 @@ with sync_playwright() as p:
         check(expect in txt and msg in txt, f'échec « {msg} » : explication + détail technique affichés')
         if page.is_visible('#dlg'):
             page.click('#dlg [data-act=close]'); page.wait_for_timeout(100)
+    page.evaluate("navigator.brave = { isBrave: async () => true }; window.__btReject = 'Web Bluetooth API globally disabled.'")
+    page.click('#btBtn'); page.wait_for_timeout(250)
+    check(page.is_visible('#dlg') and 'brave://flags' in page.inner_text('#dlg'), 'Brave : explication pour activer le Bluetooth ou passer par Chrome')
+    page.click('#dlg [data-act=close]'); page.wait_for_timeout(100)
+    page.evaluate("delete navigator.brave")
     page.evaluate("window.__btReject = 'User cancelled the requestDevice() chooser.'")
     page.click('#btBtn'); page.wait_for_timeout(250)
     check(not page.is_visible('#dlg'), 'liste fermée par l’utilisateur : rien ne s’affiche')

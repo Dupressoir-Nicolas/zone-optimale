@@ -14,7 +14,7 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const st = { profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
@@ -222,6 +222,7 @@ function btForget() {
 function btErrorText(e, avail) {
   const n = (e && e.name) || '', m = String((e && e.message) || '');
   if (/permission to scan|denied the browser permission/i.test(m)) return 'Chrome n’a pas l’autorisation « Position » du téléphone, et Android en a besoin pour chercher les capteurs Bluetooth. Va dans Paramètres du téléphone → Applications → Chrome → Autorisations → Position, choisis « Autoriser », puis réessaie.';
+  if (navigator.brave && /globally disabled|locally disabled|disabled web bluetooth|has disabled/i.test(m)) return 'Brave bloque le Bluetooth des sites par défaut. Le plus simple : ouvre l’appli dans Chrome. Sinon, dans Brave : tape brave://flags dans la barre d’adresse, cherche « bluetooth », mets l’option Web Bluetooth sur « Enabled », puis relance Brave.';
   if (/globally disabled|locally disabled|disabled web bluetooth|has disabled/i.test(m)) return 'Le Bluetooth est bloqué pour les sites dans Chrome. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Bluetooth (ou « Appareils Bluetooth ») : autorise-le, et vérifie que ce site n’est pas dans les sites bloqués.';
   if (avail === false || /adapter|low energy|not available|unavailable|turned off/i.test(m)) return 'Chrome ne voit pas le Bluetooth du téléphone. Vérifie qu’il est activé, puis ferme complètement l’appli et Chrome (depuis les applis récentes) et rouvre-la.';
   if (n === 'SecurityError') return 'Chrome a refusé la demande Bluetooth. Rouvre l’appli installée et touche à nouveau « Connecter la ceinture ».';
@@ -264,7 +265,7 @@ function openBtHelp(reason) {
   openDialog(`<div class="dh"><h2>Ceinture cardio</h2><button class="x" data-act="close" aria-label="Fermer">×</button></div>
   <div class="db">
     ${reason ? `<div class="note" role="alert"><div><b>${esc(reason)}</b></div></div>` : ''}
-    ${btSupported() ? '' : '<div class="note"><div>Ce navigateur ne donne pas accès au Bluetooth. Ouvre l’appli avec <b>Chrome</b> sur Android ou sur ordinateur (pas sur iPhone).</div></div>'}
+    ${btSupported() ? '' : `<div class="note"><div>Ce navigateur ne donne pas accès au Bluetooth. Ouvre l’appli avec <b>Chrome</b> sur Android ou sur ordinateur (pas sur iPhone).${navigator.brave ? ' Dans Brave, le Bluetooth des sites s’active dans brave://flags (option Web Bluetooth).' : ''}</div></div>`}
     ${BT.state === 'on' ? `<p><b>${esc(BT.name)}</b> est connectée${btLive() ? ` : ${BT.hr} bpm` : ''}.${BT.contact === false ? ' Contact faible : humidifie les électrodes de la sangle.' : ''}</p>
       <div class="row"><button class="btn" data-act="btoff">Déconnecter</button><button class="btn quiet" data-act="close">Fermer</button></div>` : ''}
     <ul class="tips">
