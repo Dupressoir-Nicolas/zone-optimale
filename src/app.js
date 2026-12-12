@@ -151,7 +151,9 @@ async function btConnect() {
   try {
     dev = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
   } catch (e) {
-    if (!(e && e.name === 'NotFoundError')) toast(btErrorText(e));
+    /* Seule la fermeture de la liste par l'utilisateur reste silencieuse */
+    if (e && e.name === 'NotFoundError' && /cancel/i.test(String(e.message || ''))) return;
+    await btFail(e);
     return;
   }
   if (BT.dev && BT.dev !== dev) btForget();
@@ -163,8 +165,16 @@ async function btConnect() {
     toast('Ceinture connectée : ' + BT.name);
   } catch (e) {
     BT.state = 'off'; renderBt();
-    toast(btErrorText(e));
+    await btFail(e);
   }
+}
+let btLastErr = '';
+async function btFail(e) {
+  btLastErr = ((e && e.name) || 'Erreur') + ' : ' + String((e && e.message) || e || '').slice(0, 160);
+  let avail = null;
+  try { if (navigator.bluetooth && navigator.bluetooth.getAvailability) avail = await navigator.bluetooth.getAvailability(); } catch (x) { /* ignoré */ }
+  if (avail === false) btLastErr += ' (Bluetooth indisponible pour Chrome)';
+  openBtHelp(btErrorText(e, avail));
 }
 async function btAttach() {
   BT.state = 'connecting'; renderBt();
@@ -209,12 +219,15 @@ function btForget() {
   } catch (e) { /* ignoré */ }
   renderBt();
 }
-function btErrorText(e) {
-  const m = String((e && (e.message || e.name)) || '');
-  if (/adapter|disabled|turned off|not available|unavailable|globally/i.test(m)) return 'Active le Bluetooth et la localisation du téléphone, puis réessaie.';
-  if (e && e.name === 'SecurityError') return 'Le navigateur bloque le Bluetooth ici : ouvre l’appli installée, avec Chrome.';
-  if (e && e.name === 'NetworkError') return 'Connexion impossible. La ceinture est peut-être déjà reliée en Bluetooth à autre chose (Strava sur le téléphone, l’Edge) : coupe ce lien et réessaie.';
-  return 'Connexion à la ceinture impossible (' + m.slice(0, 80) + ').';
+function btErrorText(e, avail) {
+  const n = (e && e.name) || '', m = String((e && e.message) || '');
+  if (/permission to scan|denied the browser permission/i.test(m)) return 'Chrome n’a pas l’autorisation « Position » du téléphone, et Android en a besoin pour chercher les capteurs Bluetooth. Va dans Paramètres du téléphone → Applications → Chrome → Autorisations → Position, choisis « Autoriser », puis réessaie.';
+  if (/globally disabled|locally disabled|disabled web bluetooth|has disabled/i.test(m)) return 'Le Bluetooth est bloqué pour les sites dans Chrome. Dans Chrome : ⋮ → Paramètres → Paramètres des sites → Bluetooth (ou « Appareils Bluetooth ») : autorise-le, et vérifie que ce site n’est pas dans les sites bloqués.';
+  if (avail === false || /adapter|low energy|not available|unavailable|turned off/i.test(m)) return 'Chrome ne voit pas le Bluetooth du téléphone. Vérifie qu’il est activé, puis ferme complètement l’appli et Chrome (depuis les applis récentes) et rouvre-la.';
+  if (n === 'SecurityError') return 'Chrome a refusé la demande Bluetooth. Rouvre l’appli installée et touche à nouveau « Connecter la ceinture ».';
+  if (n === 'NetworkError') return 'Connexion impossible. La ceinture est peut-être déjà reliée en Bluetooth à autre chose (Strava sur le téléphone, l’Edge) : coupe ce lien et réessaie.';
+  if (n === 'NotFoundError') return 'Aucune ceinture trouvée. Mets la sangle humidifiée, vérifie le Bluetooth et la localisation, puis réessaie.';
+  return 'Connexion à la ceinture impossible.';
 }
 function btLabel() {
   if (BT.state === 'on') return btLive() ? HEART + '<span class="n">' + BT.hr + '</span> bpm' : HEART + ' Ceinture connectée';
@@ -247,9 +260,10 @@ function renderBtLive() {
   btPaint = now;
   renderBt();
 }
-function openBtHelp() {
+function openBtHelp(reason) {
   openDialog(`<div class="dh"><h2>Ceinture cardio</h2><button class="x" data-act="close" aria-label="Fermer">×</button></div>
   <div class="db">
+    ${reason ? `<div class="note" role="alert"><div><b>${esc(reason)}</b></div></div>` : ''}
     ${btSupported() ? '' : '<div class="note"><div>Ce navigateur ne donne pas accès au Bluetooth. Ouvre l’appli avec <b>Chrome</b> sur Android ou sur ordinateur (pas sur iPhone).</div></div>'}
     ${BT.state === 'on' ? `<p><b>${esc(BT.name)}</b> est connectée${btLive() ? ` : ${BT.hr} bpm` : ''}.${BT.contact === false ? ' Contact faible : humidifie les électrodes de la sangle.' : ''}</p>
       <div class="row"><button class="btn" data-act="btoff">Déconnecter</button><button class="btn quiet" data-act="close">Fermer</button></div>` : ''}
@@ -260,6 +274,7 @@ function openBtHelp() {
       <li>Ton Edge peut rester connecté en même temps s’il passe par l’ANT+.</li>
     </ul>
     ${btSupported() && BT.state !== 'on' ? '<div class="row"><button class="btn go" data-act="btgo">Chercher ma ceinture</button></div>' : ''}
+    ${btLastErr && reason ? `<p class="small muted">Détail technique : ${esc(btLastErr)}</p>` : ''}
   </div>`);
 }
 let measuring = false;

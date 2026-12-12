@@ -23,6 +23,8 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8765), functools.partial(Quiet, directory=str(SERVE)))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = 'http://localhost:8765/'
+VERSION = (ROOT / 'VERSION').read_text().strip()
+NEXT = VERSION + '-test'
 
 # Ceinture simulée : service heart_rate, une mesure par seconde (drapeaux 0x16 : contact détecté + intervalles RR)
 BT_MOCK = r'''
@@ -47,8 +49,8 @@ BT_MOCK = r'''
                disconnect: () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); } };
   window.__btDrop = () => { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); };
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
-    requestDevice: async o => { window.__btOpts = o; return dev; },
-    getAvailability: async () => true } });
+    requestDevice: async o => { window.__btOpts = o; if (window.__btReject) throw new DOMException(window.__btReject, 'NotFoundError'); return dev; },
+    getAvailability: async () => !window.__btOff } });
 })();
 '''
 
@@ -89,7 +91,7 @@ with sync_playwright() as p:
     check(page.evaluate('!!navigator.serviceWorker.controller'), 'service worker actif après rechargement')
     man = page.evaluate("fetch('manifest.webmanifest').then(r => r.json())")
     check(man['display'] == 'standalone' and any(i.get('purpose') == 'maskable' for i in man['icons']), 'manifeste installable (standalone, icône maskable)')
-    check('Version 1.0.0' in page.inner_text('#foot'), 'version affichée en bas de page')
+    check(f'Version {VERSION}' in page.inner_text('#foot'), f'version {VERSION} affichée en bas de page')
     fonts = page.evaluate("document.fonts.ready.then(() => [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family + ' ' + f.weight))")
     check(any('Barlow Condensed' in f for f in fonts), 'polices locales chargées : ' + ', '.join(sorted(set(fonts))))
     ctx.set_offline(True)
@@ -98,9 +100,9 @@ with sync_playwright() as p:
     ctx.set_offline(False)
     # Nouvelle version publiée : le bandeau doit apparaître, puis la page se recharge sur la nouvelle version
     sw = (SERVE / 'sw.js').read_text(encoding='utf-8')
-    (SERVE / 'sw.js').write_text(sw.replace("const VERSION = '1.0.0'", "const VERSION = '1.0.1'"), encoding='utf-8')
+    (SERVE / 'sw.js').write_text(sw.replace(f"const VERSION = '{VERSION}'", f"const VERSION = '{NEXT}'"), encoding='utf-8')
     app_js = (SERVE / 'app.js').read_text(encoding='utf-8')
-    (SERVE / 'app.js').write_text(app_js.replace("const APP_VERSION = '1.0.0'", "const APP_VERSION = '1.0.1'"), encoding='utf-8')
+    (SERVE / 'app.js').write_text(app_js.replace(f"const APP_VERSION = '{VERSION}'", f"const APP_VERSION = '{NEXT}'"), encoding='utf-8')
     page.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())')
     page.wait_for_selector('#upd:not([hidden])', timeout=8000)
     check(page.is_visible('#upd'), 'bandeau « nouvelle version » affiché')
@@ -108,7 +110,7 @@ with sync_playwright() as p:
     with page.expect_navigation(timeout=8000):
         page.click('[data-act=doupdate]')
     page.wait_for_timeout(600)
-    check('Version 1.0.1' in page.inner_text('#foot') and page.is_hidden('#upd'), 'mise à jour appliquée (1.0.1) et bandeau masqué')
+    check(f'Version {NEXT}' in page.inner_text('#foot') and page.is_hidden('#upd'), f'mise à jour appliquée ({NEXT}) et bandeau masqué')
     (SERVE / 'sw.js').write_text(sw, encoding='utf-8')
     (SERVE / 'app.js').write_text(app_js, encoding='utf-8')
     ctx.close()
@@ -124,6 +126,21 @@ with sync_playwright() as p:
     page.fill('#zoneform input[name=fcMax]', '195')
     page.fill('#zoneform input[name=fcRepos]', '55')
     page.click('#zoneform button[type=submit]'); page.wait_for_timeout(200)
+    # Échecs : le vrai message de Chrome doit déboucher sur une explication, sauf si l'utilisateur ferme la liste
+    for msg, expect in [('User denied the browser permission to scan for Bluetooth devices.', 'Position'),
+                        ('Bluetooth adapter not available.', 'ne voit pas le Bluetooth'),
+                        ('Web Bluetooth API globally disabled.', 'Paramètres des sites')]:
+        page.evaluate(f"window.__btReject = {msg!r}")
+        page.click('#btBtn'); page.wait_for_timeout(250)
+        txt = page.inner_text('#dlg') if page.is_visible('#dlg') else ''
+        check(expect in txt and msg in txt, f'échec « {msg} » : explication + détail technique affichés')
+        if page.is_visible('#dlg'):
+            page.click('#dlg [data-act=close]'); page.wait_for_timeout(100)
+    page.evaluate("window.__btReject = 'User cancelled the requestDevice() chooser.'")
+    page.click('#btBtn'); page.wait_for_timeout(250)
+    check(not page.is_visible('#dlg'), 'liste fermée par l’utilisateur : rien ne s’affiche')
+    page.evaluate("window.__btReject = null")
+    page.screenshot(path=str(SHOTS / 'm_bt_fail.png'))
     page.click('#btBtn'); page.wait_for_timeout(200)
     run(page, 2000); page.wait_for_timeout(100)
     check(page.evaluate("window.__btOpts.filters[0].services[0] === 'heart_rate' && window.__btSvc === 'heart_rate' && window.__btChar === 'heart_rate_measurement'"), 'demande Bluetooth limitée au service cardio')
