@@ -37,7 +37,7 @@ const TYPES = {
 
 function norm(o) {
   o = o && typeof o === 'object' ? o : {};
-  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null };
+  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null, seeded: !!o.seeded };
   for (const id of ORDER) {
     const d = EXERCISES[id].def, s = (o.ex && o.ex[id]) || {};
     const t = s.top || {}, b = s.back || {};
@@ -148,8 +148,37 @@ function suggest(m, today, dow, mondayOf) {
   return week.some(e => e.type === 'lourd') ? 'volume' : 'lourd';
 }
 
+
+/* Séances faites avant l'appli (reprises de la conversation muscu), ajoutées une seule fois à l'historique */
+const S = (t, kg, reps, rir) => ({ t, kg, reps, rir: rir == null ? null : rir });
+const HISTORY = [
+  { date: '2026-10-26', type: 'lourd', note: 'Tests de départ', ex: { dips: [S('top', 30, 3, 0)], dc: [S('top', 27, 6, 0)] } },
+  { date: '2026-11-09', type: 'lourd', ex: { dips: [S('top', 20, 6, 0), S('back', 10, 7, 0), S('back', 10, 7, 0)], dc: [S('top', 24.5, 4, 0), S('top', 24.5, 4, 0), S('back', 22, 7, 0), S('back', 22, 7, 0)] } },
+  { date: '2026-11-20', type: 'volume', ex: { dips: [S('vol', 6.25, 10), S('vol', 6.25, 7), S('vol', 6.25, 5, 0)], dc: [S('vol', 20, 7), S('vol', 20, 7), S('vol', 20, 7, 0)] } },
+  { date: '2026-11-23', type: 'lourd', ex: { dips: [S('top', 20, 5, 1), S('back', 10, 6, 1), S('back', 10, 6, 1)], dc: [S('top', 24.5, 5, 1), S('back', 22, 6, 2), S('back', 22, 6, 2)] } },
+  { date: '2026-11-28', type: 'volume', ex: { dips: [S('vol', 6.25, 8, 2), S('vol', 6.25, 8, 1), S('vol', 6.25, 7, 0)], dc: [S('vol', 22, 7, 0), S('vol', 22, 7, 0), S('vol', 22, 7, 0)] } },
+  { date: '2026-11-29', type: 'lourd', note: 'Test tractions', ex: { trac: [S('top', 10, 7, 0), S('back', 5, 6, 1), S('back', 5, 6, 0)] } },
+  { date: '2026-11-30', type: 'lourd', ex: { dips: [S('top', 21.25, 5, 1), S('back', 10, 6, 1), S('back', 10, 6, 1)], dc: [S('top', 24.5, 7, 1), S('back', 22, 8), S('back', 22, 7, 0)] } },
+  { date: '2026-12-07', type: 'lourd', ex: { dips: [S('top', 22.5, 5, 1), S('back', 10, 6, 2), S('back', 10, 6, 2)], dc: [S('top', 27, 5, 1), S('back', 22, 6, 2), S('back', 22, 6, 2)] } },
+  { date: '2026-12-11', type: 'volume', ex: { dips: [S('vol', 7.5, 8, 2), S('vol', 7.5, 8, 2), S('vol', 7.5, 8, 2)], dc: [S('vol', 22, 9, 2), S('vol', 22, 9, 2), S('vol', 22, 9, 0)] } }
+];
+/* Ajoute ces séances une seule fois (si tu en supprimes une ensuite, elle ne revient pas) */
+function seed(m) {
+  if (m.seeded) return false;
+  const have = new Set(m.log.map(e => e.id));
+  for (const h of HISTORY) {
+    const id = 'hist-' + h.date + '-' + Object.keys(h.ex).join('-');
+    if (have.has(id)) continue;
+    const ex = {};
+    for (const k of Object.keys(h.ex)) ex[k] = { sets: h.ex[k], e1rm: Math.max(...h.ex[k].map(x => e1rm(total(m, k, x.kg), x.reps))) };
+    m.log.push({ id, date: h.date, type: h.type, ts: Date.parse(h.date + 'T18:00:00'), bw: m.bw, hist: true, note: h.note || '', ex });
+  }
+  m.seeded = true;
+  return true;
+}
+
 const setTxt = s => (s.kg ? fr(s.kg) + ' kg' : 'PDC') + ' × ' + s.reps + (s.rir != null ? ' (RIR ' + (s.rir >= 3 ? '3+' : s.rir) + ')' : '');
 
-return { EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
+return { HISTORY, seed, EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
 })();
 if (typeof module !== 'undefined') module.exports = MU;

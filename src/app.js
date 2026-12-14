@@ -1745,13 +1745,13 @@ function renderMuscu() {
     <div><h2>Tes séances</h2><div class="tiles"><div class="tile"><span>Séances lourdes</span><b>${lourd}</b></div><div class="tile"><span>Séances volume</span><b>${vol}</b></div></div></div>
   </div></div>
   <div class="sec"><div class="wrap">
-    <h2>Maxes estimés</h2><p class="lead">Ta meilleure série de chaque séance, convertie en 1RM estimé.</p>
-    ${log.some(e => Object.keys(e.ex).length) ? `<div class="cols">${MU.ORDER.filter(id => log.some(e => e.ex[id])).map(id => `<div><h3>${esc(MU.EXERCISES[id].short)}</h3><div class="chart" id="mu-c-${id}"></div></div>`).join('')}</div>` : '<div class="empty">Tes courbes apparaîtront après ta première séance enregistrée.</div>'}
+    <h2>Maxes estimés</h2><p class="lead">Ta meilleure série de chaque séance lourde, convertie en 1RM estimé. Les séances volume (séries de 8, plus légères) sont dans l’historique.</p>
+    ${log.some(e => e.type === 'lourd' && Object.keys(e.ex).length) ? `<div class="cols">${MU.ORDER.filter(id => log.some(e => e.type === 'lourd' && e.ex[id])).map(id => `<div><h3>${esc(MU.EXERCISES[id].short)}</h3><div class="chart" id="mu-c-${id}"></div></div>`).join('')}</div>` : '<div class="empty">Tes courbes apparaîtront après ta première séance enregistrée.</div>'}
   </div></div>
   <div class="sec"><div class="wrap">
     <h2>Historique muscu</h2>
     ${log.length ? `<div class="scroll"><table class="stack hist"><thead><tr><th>Date</th><th>Séance</th>${MU.ORDER.map(id => `<th>${esc(MU.EXERCISES[id].short)}</th>`).join('')}</tr></thead><tbody>
-      ${log.slice().reverse().map(e => `<tr class="click" data-act="mu-entry" data-id="${esc(e.id)}" tabindex="0"><td>${esc(Z.frDay(e.date))}</td><td>${esc(MU.TYPES[e.type].name)}</td>${MU.ORDER.map(id => `<td>${e.ex[id] ? esc(MU.setTxt(e.ex[id].sets.find(s => s.t === 'top') || e.ex[id].sets[0])) : ''}</td>`).join('')}</tr>`).join('')}
+      ${log.slice().reverse().map(e => `<tr class="click" data-act="mu-entry" data-id="${esc(e.id)}" tabindex="0"><td>${esc(Z.frDay(e.date))}</td><td>${esc(e.note || MU.TYPES[e.type].name)}</td>${MU.ORDER.map(id => `<td>${e.ex[id] ? esc(MU.setTxt(e.ex[id].sets.find(s => s.t === 'top') || e.ex[id].sets[0])) : ''}</td>`).join('')}</tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Aucune séance de muscu enregistrée pour l’instant.</div>'}
   </div></div>
   <div class="sec"><div class="wrap">
@@ -1770,8 +1770,8 @@ function renderMuscu() {
   </div></div>`;
   for (const id of MU.ORDER) {
     const c = $('#mu-c-' + id); if (!c) continue;
-    const pts = log.filter(e => e.ex[id]);
-    lineChart(c, { xs: pts.map(e => Z.daysBetween(pts[0].date, e.date)), xLabel: (i, l) => l ? Z.frDate(pts[i].date) + ', ' + MU.TYPES[pts[i].type].name.toLowerCase() : Z.frDay(pts[i].date),
+    const pts = log.filter(e => e.type === 'lourd' && e.ex[id]);
+    lineChart(c, { xs: pts.map((e, i) => i), xLabel: (i, l) => l ? Z.frDate(pts[i].date) + (pts[i].note ? ', ' + pts[i].note.toLowerCase() : '') : Z.frDay(pts[i].date),
       series: [{ name: MU.EXERCISES[id].lest ? '1RM total' : '1RM / haltère', color: 'var(--s1)', vals: pts.map(e => e.ex[id].e1rm) }],
       h: 190, fmt: v => fr1(v), fmtTip: v => fr1(v) + ' kg', dots: true, aria: '1RM estimé au ' + MU.EXERCISES[id].short + ', séance après séance' });
   }
@@ -1870,5 +1870,5 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); st.installEvt = ev; renderStatus(); });
 window.addEventListener('appinstalled', () => { st.installEvt = null; renderStatus(); toast('Appli installée : retrouve-la sur ton écran d’accueil.'); });
 
-initStore().then(() => { route(); renderBt(); renderStatus(); });
+initStore().then(async () => { if (MU.seed(st.mu)) await saveMu(); route(); renderBt(); renderStatus(); });
 }
