@@ -1531,7 +1531,7 @@ document.addEventListener('click', async ev => {
     case 'mu-done': muToggleDone(a); break;
     case 'mu-finish': await muFinish(); break;
     case 'mu-reset': confirmBox('Remettre les cibles à zéro ?', 'Les séries non enregistrées de cette séance sont effacées et les charges reprennent tes cibles actuelles.', 'Remettre à zéro', async () => { st.mu.draft = muNewDraft(st.mu.draft ? st.mu.draft.type : 'lourd'); await saveMu(); render(); }); break;
-    case 'mu-rest': MUR.end += (+a.dataset.d || 30) * 1000; MUR.total += +a.dataset.d || 30; clearInterval(MUR.timer); MUR.timer = setInterval(muRestTick, 250); muRestTick(); break;
+    case 'mu-rest': MUR.end = Math.max(MUR.end, Date.now()) + (+a.dataset.d || 30) * 1000; MUR.total += +a.dataset.d || 30; muArm(); break;
     case 'mu-reststop': muRestStop(); break;
     case 'mu-entry': ev.preventDefault(); muOpenEntry(a.dataset.id); break;
     case 'mu-del': { const id = a.dataset.id; confirmBox('Supprimer cette séance de muscu ?', 'Elle disparaît de ton historique et de tes courbes. Tes cibles actuelles ne changent pas.', 'Supprimer', async () => { st.mu.log = st.mu.log.filter(e => e.id !== id); await saveMu('Séance supprimée.'); render(); }); break; }
@@ -1607,6 +1607,7 @@ document.addEventListener('change', async ev => {
     await saveProfile('Plan mis à jour.'); render();
   }
 });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && MUR.end) { muNotifClear(); if (!MUR.rang) muRestTick(); } });
 document.addEventListener('focusout', () => { setTimeout(() => { if (st.dirty) safeRender(); }, 0); });
 document.addEventListener('keydown', ev => {
   if (PL.on) {
@@ -1658,12 +1659,33 @@ function muDraft() {
   return m.draft;
 }
 const MUR = { end: 0, timer: 0, total: 0 };
-function muRest(sec, label) {
-  audio();
-  MUR.end = Date.now() + sec * 1000; MUR.total = sec; MUR.label = label || 'Repos';
-  clearInterval(MUR.timer); MUR.timer = setInterval(muRestTick, 250); muRestTick();
+/* Fin du repos : le minuteur continue quand l'appli est en arrière-plan, et une notification sonne alors sur le téléphone */
+function muNotifAsk() {
+  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch (e) { /* ignoré */ }
 }
-function muRestStop() { clearInterval(MUR.timer); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; }
+function muArm() {
+  clearInterval(MUR.timer); clearTimeout(MUR.to);
+  MUR.rang = false;
+  MUR.timer = setInterval(muRestTick, 250);
+  MUR.to = setTimeout(muRestTick, Math.max(0, MUR.end - Date.now()) + 50);
+  muRestTick();
+}
+function muRest(sec, label) {
+  audio(); muNotifAsk();
+  MUR.end = Date.now() + sec * 1000; MUR.total = sec; MUR.label = label || 'Repos';
+  muArm();
+}
+function muRestStop() { clearInterval(MUR.timer); clearTimeout(MUR.to); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; muNotifClear(); }
+async function muNotify() {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.showNotification('Repos terminé', { body: MUR.label === 'Repos' ? 'Série suivante.' : MUR.label, tag: 'murest', renotify: true, requireInteraction: true, vibrate: [400, 150, 400, 150, 400], icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
+  } catch (e) { /* ignoré */ }
+}
+async function muNotifClear() {
+  try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) (await reg.getNotifications({ tag: 'murest' })).forEach(n => n.close()); } catch (e) { /* ignoré */ }
+}
 function muRestTick() {
   let b = $('#murest');
   if (!b) { b = document.createElement('div'); b.id = 'murest'; b.className = 'murest'; document.body.appendChild(b); }
@@ -1673,7 +1695,10 @@ function muRestTick() {
   if (left === 10 && !MUR.warned) { MUR.warned = true; beep(880, 0.1, 0.2); }
   if (left > 10) MUR.warned = false;
   if (!left) {
-    clearInterval(MUR.timer);
+    clearInterval(MUR.timer); clearTimeout(MUR.to);
+    if (MUR.rang) return;
+    MUR.rang = true;
+    if (document.hidden) muNotify();
     b.classList.add('go');
     if (actx) { beepAt(988, 0.18, 0.3, actx.currentTime); beepAt(988, 0.18, 0.3, actx.currentTime + 0.3); beepAt(1319, 0.35, 0.3, actx.currentTime + 0.6); }
     speak('Repos terminé. Série suivante.');

@@ -28,3 +28,10 @@ self.addEventListener('fetch', ev => {
   }
   ev.respondWith(caches.open(CACHE).then(c => c.match(req, { ignoreSearch: true })).then(r => r || fetch(req)));
 });
+self.addEventListener('notificationclick', ev => {
+  ev.notification.close();
+  ev.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    const c = cs.find(x => 'focus' in x);
+    return c ? c.focus() : self.clients.openWindow('./#muscu');
+  }));
+});
