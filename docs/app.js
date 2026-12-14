@@ -502,7 +502,7 @@ function lineChart(el, cfg) {
     let lo = Math.min(...all), hi = Math.max(...all);
     if (cfg.zero) lo = Math.min(0, lo);
     const ns = niceScale(lo, hi, 4);
-    const x0 = cfg.xs[0], x1 = cfg.xs.length > 1 ? cfg.xs[cfg.xs.length - 1] : x0 + 1;
+    const x0 = cfg.xs[0], x1 = cfg.xs.length > 1 && cfg.xs[cfg.xs.length - 1] !== x0 ? cfg.xs[cfg.xs.length - 1] : x0 + 1;
     const X = v => cfg.xs.length > 1 ? padL + (v - x0) / (x1 - x0) * (W - padL - padR) : padL + (W - padL - padR) / 2;
     const Y = v => padT + (1 - (v - ns.lo) / (ns.hi - ns.lo)) * (H - padT - padB);
     let m = '';
