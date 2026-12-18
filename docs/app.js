@@ -14,7 +14,7 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const st = { mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
@@ -1663,11 +1663,64 @@ const MUR = { end: 0, timer: 0, total: 0 };
 function muNotifAsk() {
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch (e) { /* ignoré */ }
 }
+/* Alarme de repos en arrière-plan : un fichier audio « silence du repos + sonnerie » joué comme de la musique.
+   Android continue de le jouer quand tu passes sur une autre appli, donc la sonnerie arrive à l'heure même si l'appli est en pause. */
+const MUA = { el: null, url: '' };
+function muAlarmWav(sec) {
+  const SR = 8000, alarm = [];
+  // sonnerie : 6 salves « bip bip bip bip » (2,7 kHz, signal carré), 0,5 s entre les salves
+  for (let g = 0; g < 6; g++) {
+    for (let k = 0; k < 4; k++) { alarm.push([0.1, 2730]); alarm.push([0.07, 0]); }
+    alarm.push([0.5, 0]);
+  }
+  const lead = Math.max(0, Math.round(sec * SR));
+  const tail = Math.round(alarm.reduce((t, a) => t + a[0], 0) * SR);
+  const n = lead + tail, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) buf[o + i] = str.charCodeAt(i); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, SR, true); dv.setUint32(28, SR, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, 'data'); dv.setUint32(40, n, true);
+  // silence presque nul (un souffle de 1 bit) pour que le téléphone garde la lecture active
+  for (let i = 0; i < lead; i++) buf[44 + i] = 128 + ((i >> 9) & 1);
+  let o = 44 + lead;
+  for (const [d, f] of alarm) {
+    const m = Math.round(d * SR);
+    for (let i = 0; i < m; i++) {
+      const env = Math.min(1, i / 40, (m - i) / 40);
+      buf[o + i] = f ? 128 + Math.round((Math.sin(2 * Math.PI * f * i / SR) >= 0 ? 118 : -118) * env) : 128;
+    }
+    o += m;
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function muAlarmStart(sec) {
+  muAlarmStop();
+  try {
+    MUA.url = muAlarmWav(sec);
+    if (!MUA.el) { MUA.el = new Audio(); MUA.el.preload = 'auto'; MUA.el.addEventListener('ended', () => { MUA.playing = false; }); }
+    MUA.el.src = MUA.url; MUA.el.volume = 1;
+    MUA.playing = true;
+    const p = MUA.el.play();
+    if (p && p.catch) p.catch(() => { MUA.playing = false; });
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: MUR.label === 'Repos' ? 'Repos muscu' : MUR.label, artist: 'Zone Optimale · fin à ' + new Date(MUR.end).toTimeString().slice(0, 5), artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+        navigator.mediaSession.setActionHandler('pause', () => muRestStop());
+        navigator.mediaSession.setActionHandler('stop', () => muRestStop());
+      } catch (e) { /* ignoré */ }
+    }
+  } catch (e) { MUA.playing = false; }
+}
+function muAlarmStop() {
+  try { if (MUA.el) { MUA.el.pause(); MUA.el.removeAttribute('src'); MUA.el.load(); } } catch (e) { /* ignoré */ }
+  if (MUA.url) { URL.revokeObjectURL(MUA.url); MUA.url = ''; }
+  MUA.playing = false;
+}
 function muArm() {
   clearInterval(MUR.timer); clearTimeout(MUR.to);
   MUR.rang = false;
   MUR.timer = setInterval(muRestTick, 250);
   MUR.to = setTimeout(muRestTick, Math.max(0, MUR.end - Date.now()) + 50);
+  muAlarmStart(Math.max(0, (MUR.end - Date.now()) / 1000));
   muRestTick();
 }
 function muRest(sec, label) {
@@ -1675,7 +1728,7 @@ function muRest(sec, label) {
   MUR.end = Date.now() + sec * 1000; MUR.total = sec; MUR.label = label || 'Repos';
   muArm();
 }
-function muRestStop() { clearInterval(MUR.timer); clearTimeout(MUR.to); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; muNotifClear(); }
+function muRestStop() { clearInterval(MUR.timer); clearTimeout(MUR.to); MUR.end = 0; muAlarmStop(); const b = $('#murest'); if (b) b.hidden = true; muNotifClear(); }
 async function muNotify() {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
@@ -1700,8 +1753,7 @@ function muRestTick() {
     MUR.rang = true;
     if (document.hidden) muNotify();
     b.classList.add('go');
-    if (actx) { beepAt(988, 0.18, 0.3, actx.currentTime); beepAt(988, 0.18, 0.3, actx.currentTime + 0.3); beepAt(1319, 0.35, 0.3, actx.currentTime + 0.6); }
-    speak('Repos terminé. Série suivante.');
+    if (!MUA.playing) { if (actx) for (let k = 0; k < 8; k++) beepAt(2730, 0.1, 0.35, actx.currentTime + k * 0.17 + (k >= 4 ? 0.5 : 0)); speak('Repos terminé. Série suivante.'); }
     try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* ignoré */ }
   } else b.classList.remove('go');
 }
