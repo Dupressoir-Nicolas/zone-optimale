@@ -14,7 +14,7 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const st = { mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
@@ -1679,8 +1679,8 @@ function muAlarmWav(sec) {
   const w = (o, str) => { for (let i = 0; i < str.length; i++) buf[o + i] = str.charCodeAt(i); };
   w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
   dv.setUint32(24, SR, true); dv.setUint32(28, SR, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, 'data'); dv.setUint32(40, n, true);
-  // silence presque nul (un souffle de 1 bit) pour que le téléphone garde la lecture active
-  for (let i = 0; i < lead; i++) buf[44 + i] = 128 + ((i >> 9) & 1);
+  // silence total pendant le repos (aucun son jusqu'à la sonnerie)
+  buf.fill(128, 44, 44 + lead);
   let o = 44 + lead;
   for (const [d, f] of alarm) {
     const m = Math.round(d * SR);
@@ -1745,8 +1745,6 @@ function muRestTick() {
   const left = Math.max(0, Math.ceil((MUR.end - Date.now()) / 1000));
   b.hidden = false;
   b.innerHTML = `<div><span>${esc(MUR.label)}</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b></div><div class="row"><button class="btn sm" data-act="mu-rest" data-d="30">+30 s</button><button class="btn sm" data-act="mu-reststop">${left ? 'Passer' : 'Fermer'}</button></div><i style="width:${MUR.total ? (1 - left / MUR.total) * 100 : 100}%"></i>`;
-  if (left === 10 && !MUR.warned) { MUR.warned = true; beep(880, 0.1, 0.2); }
-  if (left > 10) MUR.warned = false;
   if (!left) {
     clearInterval(MUR.timer); clearTimeout(MUR.to);
     if (MUR.rang) return;
