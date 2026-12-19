@@ -8,6 +8,7 @@ Appli d’entraînement vélo sur home trainer, guidée par la fréquence cardia
 - Tests de progression (test étalon, test FC seuil), suivi de la charge et de la forme.
 - Export des séances vers un Garmin Edge (.fit) et vers l’agenda (.ics).
 - Onglet Muscu : séance lourde (lundi, top set + backoffs) et volume (vendredi) pour dips, développé couché haltères et tractions lestées, minuteur de repos, cibles qui progressent toutes seules, 1RM estimé.
+- Onglet Estonie : coche le matériel de ta salle, l’appli construit un programme de 2 à 4 séances (dips, développé couché et tractions en top set + backoffs, compléments selon les machines), avec des alternatives si une machine est prise.
 
 ## Installer sur Android
 

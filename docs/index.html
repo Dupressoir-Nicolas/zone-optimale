@@ -85,7 +85,7 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html
     </a>
     <div class="acts"><button class="btn sm" id="installBtn" data-act="install" hidden>Installer</button><button class="btn sm bt" id="btBtn" data-act="bt" data-s="off"><i class="dot" aria-hidden="true"></i>Connecter la ceinture</button></div>
     <nav class="nav" aria-label="Sections">
-      <a href="#aujourdhui">Aujourd’hui</a><a href="#plan">Plan</a><a href="#zones">Zones</a><a href="#progres">Progrès</a><a href="#muscu">Muscu</a>
+      <a href="#aujourdhui">Aujourd’hui</a><a href="#plan">Plan</a><a href="#zones">Zones</a><a href="#progres">Progrès</a><a href="#muscu">Muscu</a><a href="#estonie">Estonie</a>
     </nav>
   </div>
 </header>
@@ -278,6 +278,33 @@ details.data summary{cursor:pointer;color:var(--ink2);font-size:14px;min-height:
 body:has(.murest:not([hidden])) #foot{padding-bottom:110px!important}
 </style>
 <section id="v-muscu" class="view" aria-label="Muscu" hidden></section>
+<style>
+.sah{font-size:17px;margin:18px 0 8px}
+.eqs{display:flex;flex-wrap:wrap;gap:8px}
+.eq{min-height:44px;padding:8px 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font-size:15px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.eq[aria-pressed=true],.eq.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.eq small{opacity:.75;font-weight:500}
+.eq .x{background:none;border:0;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+.saadd{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-bottom:10px}
+.saadd input,.saadd select{padding:10px;font-size:16px}
+@media(max-width:560px){.saadd{grid-template-columns:1fr 1fr}.saadd input{grid-column:1/-1}}
+.sagrid{display:grid;gap:4px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.sawarn{padding:10px 12px;border-radius:8px;background:light-dark(#fff4cc,#3a3214)}
+.sadays{display:grid;gap:22px}
+.saday{border-top:2px solid var(--ink);padding-top:10px}
+.sadh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sadh h3{margin:0;font-size:clamp(22px,3vw,28px)}
+.sadh select{width:auto;flex:0 0 auto;padding:6px 8px;font-size:15px;font-weight:700}
+.salist{margin:10px 0 0;padding-left:22px;display:grid;gap:14px}
+.sax{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.sax b{font-size:17px}
+.satag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--field)}
+.satag.lourd{background:var(--ink);color:var(--bg)}
+.sastart{font-weight:600}
+.salast{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;font-weight:600;color:var(--ink2)}
+.salast input{flex:1;max-width:220px;padding:6px 8px;font-size:15px}
+</style>
+<section id="v-estonie" class="view" aria-label="Estonie" hidden></section>
 
 </main>
 
@@ -396,6 +423,7 @@ dialog::backdrop{background:rgba(10,12,15,.55)}
 
 <script src="core.js"></script>
 <script src="muscu-core.js"></script>
+<script src="salle-core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

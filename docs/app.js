@@ -14,8 +14,8 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.3.1';
-const st = { mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
+const APP_VERSION = '1.4.0';
+const st = { sa: SALLE.norm({}), mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
 function lsLoad() {
@@ -24,11 +24,12 @@ function lsLoad() {
     if (!o) return;
     if (o.profile) st.profile = Z.normProfile(o.profile);
     if (o.muscu) st.mu = MU.norm(o.muscu);
+    if (o.salle) st.sa = SALLE.norm(o.salle);
     (o.log || []).forEach(e => { if (e && e.id) st.log.set(e.id, e); });
     (o.well || []).forEach(w => { if (w && w.date) st.well.set(w.date, w); });
   } catch (e) { /* stockage indisponible */ }
 }
-function lsSave() { try { localStorage.setItem(LS, JSON.stringify({ profile: st.profile, muscu: st.mu, log: [...st.log.values()], well: [...st.well.values()] })); } catch (e) { /* ignoré */ } }
+function lsSave() { try { localStorage.setItem(LS, JSON.stringify({ profile: st.profile, muscu: st.mu, salle: st.sa, log: [...st.log.values()], well: [...st.well.values()] })); } catch (e) { /* ignoré */ } }
 const idb = (() => {
   let dbp = null;
   function open() {
@@ -58,8 +59,8 @@ const idb = (() => {
   }
   return {
     all: async () => {
-      const [profile, log, well, muscu] = await Promise.all([run('kv', 'readonly', x => x.get('profile')), run('log', 'readonly', x => x.getAll()), run('well', 'readonly', x => x.getAll()), run('kv', 'readonly', x => x.get('muscu'))]);
-      return { profile, log, well, muscu };
+      const [profile, log, well, muscu, salle] = await Promise.all([run('kv', 'readonly', x => x.get('profile')), run('log', 'readonly', x => x.getAll()), run('well', 'readonly', x => x.getAll()), run('kv', 'readonly', x => x.get('muscu')), run('kv', 'readonly', x => x.get('salle'))]);
+      return { profile, log, well, muscu, salle };
     },
     put: (name, v, key) => run(name, 'readwrite', x => (key ? x.put(v, key) : x.put(v))),
     del: (name, key) => run(name, 'readwrite', x => x.delete(key))
@@ -101,6 +102,7 @@ async function initStore() {
     const o = await idb.all();
     if (o.profile) st.profile = Z.normProfile(o.profile);
     if (o.muscu) st.mu = MU.norm(o.muscu);
+    if (o.salle) st.sa = SALLE.norm(o.salle);
     (o.log || []).forEach(e => { if (e && e.id) st.log.set(e.id, e); });
     (o.well || []).forEach(w => { if (w && w.date) st.well.set(w.date, w); });
   } catch (e) { idbFailed(); lsLoad(); }
@@ -616,6 +618,7 @@ function render() {
   else if (v === 'plan') renderPlan();
   else if (v === 'zones') renderZones();
   else if (v === 'muscu') renderMuscu();
+  else if (v === 'estonie') renderSalle();
   else renderProgress();
   renderStatus();
 }
@@ -1446,7 +1449,7 @@ async function exportIcs() {
   await saveFile('Plan_home_trainer_cycle_' + p.cycle + '.ics', Z.icsCalendar(ev));
 }
 async function backup() {
-  const data = JSON.stringify({ app: 'zone-optimale', version: 1, exported: new Date().toISOString(), profile: st.profile, muscu: st.mu, log: [...st.log.values()], well: [...st.well.values()] }, null, 1);
+  const data = JSON.stringify({ app: 'zone-optimale', version: 1, exported: new Date().toISOString(), profile: st.profile, muscu: st.mu, salle: st.sa, log: [...st.log.values()], well: [...st.well.values()] }, null, 1);
   await saveFile('Zone_Optimale_sauvegarde_' + Z.today() + '.json', data);
 }
 async function restore(file) {
@@ -1456,6 +1459,7 @@ async function restore(file) {
     confirmBox('Restaurer cette sauvegarde ?', `Elle contient ${(o.log || []).length} séances de vélo${o.muscu && o.muscu.log ? ' et ' + o.muscu.log.length + ' séances de muscu' : ''}. Les séances déjà présentes avec le même identifiant seront remplacées.`, 'Restaurer', async () => {
       st.profile = Z.normProfile(o.profile); await saveProfile();
       if (o.muscu) { st.mu = MU.norm(o.muscu); await saveMu(); }
+      if (o.salle) { st.sa = SALLE.norm(o.salle); await saveSalle(); }
       for (const e of o.log || []) if (e && e.id) await saveEntry(e);
       for (const w of o.well || []) if (w && w.date) await saveWell(w);
       toast('Sauvegarde restaurée.'); render();
@@ -1529,6 +1533,12 @@ document.addEventListener('click', async ev => {
     case 'ck-hr': answerHr(); break;
     case 'mu-type': { const t = a.dataset.t; if (st.mu.draft && st.mu.draft.type === t) break; const go = () => { st.muType = t; st.mu.draft = muNewDraft(t); saveMu(); render(); }; if (muStarted(st.mu.draft)) confirmBox('Changer de séance ?', 'Les séries déjà cochées de cette séance seront effacées.', 'Changer', go); else go(); break; }
     case 'mu-done': muToggleDone(a); break;
+    case 'sa-eq': st.sa.eq[a.dataset.id] = !st.sa.eq[a.dataset.id]; render(); saveSalle(); break;
+    case 'sa-days': { const n = +a.dataset.v; st.sa.days = n; st.sa.week = SALLE.DEFAULT_DAYS[n].slice(); render(); saveSalle(); break; }
+    case 'sa-dur': st.sa.dur = +a.dataset.v; render(); saveSalle(); break;
+    case 'sa-legs': st.sa.legs = a.dataset.v === 'oui'; render(); saveSalle(); break;
+    case 'sa-add': { const nm = ($('#sa-cname').value || '').trim(); if (!nm) { toast('Écris le nom de la machine.'); break; } st.sa.custom.push({ name: nm.slice(0, 60), role: $('#sa-crole').value }); st.saName = ''; render(); saveSalle('Machine ajoutée.'); break; }
+    case 'sa-delc': st.sa.custom.splice(+a.dataset.i, 1); render(); saveSalle(); break;
     case 'mu-finish': await muFinish(); break;
     case 'mu-reset': confirmBox('Remettre les cibles à zéro ?', 'Les séries non enregistrées de cette séance sont effacées et les charges reprennent tes cibles actuelles.', 'Remettre à zéro', async () => { st.mu.draft = muNewDraft(st.mu.draft ? st.mu.draft.type : 'lourd'); await saveMu(); render(); }); break;
     case 'mu-rest': MUR.end = Math.max(MUR.end, Date.now()) + (+a.dataset.d || 30) * 1000; MUR.total += +a.dataset.d || 30; muArm(); break;
@@ -1578,6 +1588,9 @@ document.addEventListener('input', ev => {
     if (!st.endTouched && st.endCtx) { const sg = Z.suggestResult(st.endCtx.w.expRpe, v, st.endCtx.completed); const r = $(`#resRadios input[value="${sg}"]`); if (r) r.checked = true; }
   }
   if (t.matches('#resRadios input')) st.endTouched = true;
+  if (t.id === 'sa-cname') st.saName = t.value;
+  if (t.matches('.sa-last')) { st.sa.last[t.dataset.id] = t.value.slice(0, 24); saveSalleSoon(); }
+  if (t.matches('.sa-week')) { st.sa.week[+t.dataset.i] = +t.value; saveSalleSoon(); }
   if (t.matches('.muset [data-k]')) { const r = muSetFrom(t); if (r) { const k = t.dataset.k; r.s[k] = k === 'rir' ? (t.value === '' ? '' : +t.value) : num(t.value, r.s[k]); saveMuSoon(); } }
 });
 document.addEventListener('change', async ev => {
@@ -1883,8 +1896,51 @@ async function muSubmit(f) {
   await saveMu('Réglages muscu enregistrés.'); render();
 }
 
+/* ================= Estonie : programme de salle selon les machines ================= */
+let saSaveT = 0;
+async function saveSalle(msg) { await persist('kv', st.sa, 'salle'); if (msg) toast(msg); }
+function saveSalleSoon() { clearTimeout(saSaveT); saSaveT = setTimeout(() => saveSalle(), 400); }
+function renderSalle() {
+  const el = $('#v-estonie'), s = st.sa, n = SALLE.count(s);
+  const prog = n >= 3 ? SALLE.build(s, st.mu) : null;
+  const seg = (act, vals, cur, lab) => `<div class="seg" role="group">${vals.map(v => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${esc(lab(v))}</button>`).join('')}</div>`;
+  el.innerHTML = `
+  <div class="hero"><div class="wrap">
+    <div class="day"><h1>Estonie</h1><span class="chip">Programme salle</span><span class="chip">${n} équipement${n > 1 ? 's' : ''}</span></div>
+    <p class="goal">Coche ce qu’il y a dans ta salle : l’appli construit ton programme. Tes objectifs ne changent pas (dips, développé couché, tractions), et tes cibles de l’onglet Muscu servent de charges de départ.</p>
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <h2>Ta salle</h2><p class="lead">Touche un équipement pour le cocher.</p>
+    ${SALLE.EQUIP.map(g => `<h3 class="sah">${esc(g.g)}</h3><div class="eqs">${g.items.map(([id, name]) => `<button type="button" class="eq" data-act="sa-eq" data-id="${id}" aria-pressed="${!!s.eq[id]}">${esc(name)}</button>`).join('')}</div>`).join('')}
+    <h3 class="sah">Une machine qui n’est pas dans la liste</h3>
+    <div class="saadd"><input id="sa-cname" type="text" maxlength="60" value="${esc(st.saName || '')}" placeholder="ex. Presse pectoraux inclinée Hammer"><select id="sa-crole" aria-label="Elle travaille quoi ?">${SALLE.CUSTOM_ROLES.map(r => `<option value="${r}">${esc(SALLE.ROLE_NAME[r])}</option>`).join('')}</select><button type="button" class="btn" data-act="sa-add">Ajouter</button></div>
+    ${s.custom.length ? `<div class="eqs">${s.custom.map((c, i) => `<span class="eq on">${esc(c.name)} <small>${esc(SALLE.ROLE_NAME[c.role])}</small> <button type="button" class="x" data-act="sa-delc" data-i="${i}" aria-label="Retirer ${esc(c.name)}">×</button></span>`).join('')}</div>` : ''}
+  </div></div>
+  <div class="sec"><div class="wrap sagrid">
+    <div><h3 class="sah">Séances par semaine</h3>${seg('sa-days', [2, 3, 4], s.days, v => v + ' séances')}</div>
+    <div><h3 class="sah">Durée d’une séance</h3>${seg('sa-dur', [45, 60, 75, 90], s.dur, v => v + ' min')}</div>
+    <div><h3 class="sah">Jambes</h3>${seg('sa-legs', ['oui', 'non'], s.legs ? 'oui' : 'non', v => v === 'oui' ? 'Avec jambes' : 'Sans jambes')}</div>
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <h2>Ton programme</h2>
+    ${!prog ? '<div class="empty">Coche au moins 3 équipements de ta salle pour voir ton programme.</div>' : `
+      <p class="lead">Lourd = top set + 2 backoffs comme à la maison, jamais à l’échec. Les charges des machines, tu les trouves à la 1ʳᵉ séance : une charge où il te reste 1 à 2 reps à la fin de la série. Note-la dans la case, elle restera pour la fois suivante.</p>
+      ${prog.missing.length ? `<p class="sawarn">Il manque du matériel pour : ${prog.missing.map(r => esc(SALLE.ROLE_NAME[r])).join(', ')}. Coche-le s’il existe dans ta salle.</p>` : ''}
+      <div class="sadays">${prog.days.map((d, di) => `<article class="saday">
+        <div class="sadh"><select class="sa-week" data-i="${di}" aria-label="Jour de la séance ${di + 1}">${SALLE.DAYS_FR.map((nm, k) => `<option value="${k}"${k === d.day ? ' selected' : ''}>${esc(cap(nm))}</option>`).join('')}</select><h3>${esc(d.name)}</h3></div>
+        <ol class="salist">${d.list.map(x => { const S = SALLE.SCHEMES[x.scheme]; return `<li>
+          <div class="sax"><b>${esc(x.ex.name)}</b><span class="satag ${x.scheme}">${esc(S.label)}</span></div>
+          <div class="small">${esc(S.sets)} · repos ${esc(S.rest)}</div>
+          ${x.start ? `<div class="small sastart">Départ : ${esc(x.start)}</div>` : ''}
+          ${x.alts.length ? `<div class="small muted">Si c’est pris : ${x.alts.map(a => esc(a.name)).join(' · ')}</div>` : ''}
+          <label class="salast"><span>Ma charge</span><input type="text" maxlength="24" class="sa-last" data-id="${esc(x.ex.id)}" value="${esc(s.last[x.ex.id] || '')}" placeholder="ex. 40 kg × 10"></label>
+        </li>`; }).join('')}</ol>
+      </article>`).join('')}</div>`}
+  </div></div>`;
+}
+
 /* ================= Navigation ================= */
-const VIEWS = ['aujourdhui', 'plan', 'zones', 'progres', 'muscu'];
+const VIEWS = ['aujourdhui', 'plan', 'zones', 'progres', 'muscu', 'estonie'];
 function route() {
   const h = location.hash.slice(1);
   st.view = VIEWS.includes(h) ? h : 'aujourdhui';
