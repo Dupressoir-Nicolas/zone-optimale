@@ -9,6 +9,7 @@ Appli d’entraînement vélo sur home trainer, guidée par la fréquence cardia
 - Export des séances vers un Garmin Edge (.fit) et vers l’agenda (.ics).
 - Onglet Muscu : séance lourde (lundi, top set + backoffs) et volume (vendredi) pour dips, développé couché haltères et tractions lestées, minuteur de repos, cibles qui progressent toutes seules, 1RM estimé.
 - Onglet Estonie : coche le matériel de ta salle, l’appli construit un programme de 2 à 4 séances (dips, développé couché et tractions en top set + backoffs, compléments selon les machines), avec des alternatives si une machine est prise.
+- Alarme de fin de repos : la petite appli Android ZO Minuteur (dossier `android/`, fabriquée par GitHub Actions et publiée dans les Releases) règle une vraie alarme à chaque « Fait », qui sonne même quand une autre appli est ouverte.
 
 ## Installer sur Android
 
@@ -33,4 +34,5 @@ Polices : Barlow et Barlow Condensed, licence SIL Open Font License (fonts/OFL.t
 - `src/` : le code (index.html, core.js = moteur d’entraînement, muscu-core.js = logique de l’onglet Muscu, app.js = interface, sw.js = hors ligne et mises à jour).
 - `python3 build.py` : génère `docs/`, le dossier publié par GitHub Pages (inscrit la version de `VERSION`).
 - Tests : `cd test && npm install && node test_core.js` (moteur, fichiers .fit), puis `python3 test/ui_test.py` (interface dans Chrome, ceinture simulée).
+- ZO Minuteur : modifier `android/` puis pousser sur `main` ; le workflow `.github/workflows/zo-minuteur.yml` fabrique l’APK et le publie (lien fixe : https://github.com/Dupressoir-Nicolas/zone-optimale/releases/latest/download/zo-minuteur.apk).
 - Pour publier une mise à jour : modifier `src/`, augmenter `VERSION`, `python3 build.py`, lancer les tests, puis commit et push sur `main`.

@@ -37,7 +37,7 @@ const TYPES = {
 
 function norm(o) {
   o = o && typeof o === 'object' ? o : {};
-  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null, seeded: !!o.seeded };
+  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null, seeded: !!o.seeded, zom: !!o.zom };
   for (const id of ORDER) {
     const d = EXERCISES[id].def, s = (o.ex && o.ex[id]) || {};
     const t = s.top || {}, b = s.back || {};
