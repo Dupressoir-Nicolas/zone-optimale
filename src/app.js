@@ -62,6 +62,7 @@ const idb = (() => {
       const [profile, log, well, muscu, salle] = await Promise.all([run('kv', 'readonly', x => x.get('profile')), run('log', 'readonly', x => x.getAll()), run('well', 'readonly', x => x.getAll()), run('kv', 'readonly', x => x.get('muscu')), run('kv', 'readonly', x => x.get('salle'))]);
       return { profile, log, well, muscu, salle };
     },
+    get: (name, key) => run(name, 'readonly', x => x.get(key)),
     put: (name, v, key) => run(name, 'readwrite', x => (key ? x.put(v, key) : x.put(v))),
     del: (name, key) => run(name, 'readwrite', x => x.delete(key))
   };
@@ -1539,6 +1540,13 @@ document.addEventListener('click', async ev => {
     case 'sa-legs': st.sa.legs = a.dataset.v === 'oui'; render(); saveSalle(); break;
     case 'sa-add': { const nm = ($('#sa-cname').value || '').trim(); if (!nm) { toast('Écris le nom de la machine.'); break; } st.sa.custom.push({ name: nm.slice(0, 60), role: $('#sa-crole').value }); st.saName = ''; render(); saveSalle('Machine ajoutée.'); break; }
     case 'sa-delc': st.sa.custom.splice(+a.dataset.i, 1); render(); saveSalle(); break;
+    case 'sa-goal': st.sa.goal = a.dataset.v; render(); saveSalle(); break;
+    case 'sa-mic': saDictate(); break;
+    case 'sa-read': saAnalyse(); break;
+    case 'sa-clear': st.sa.notes = ''; st.saRes = null; render(); saveSalle(); break;
+    case 'sa-share': await saShare(); break;
+    case 'sa-delp': st.saPhotos = (st.saPhotos || []).filter(p => p.id !== a.dataset.id); render(); saSavePhotos(); break;
+    case 'sa-delv': st.saVideos = (st.saVideos || []).filter(v => v.id !== a.dataset.id); render(); break;
     case 'mu-finish': await muFinish(); break;
     case 'mu-reset': confirmBox('Remettre les cibles à zéro ?', 'Les séries non enregistrées de cette séance sont effacées et les charges reprennent tes cibles actuelles.', 'Remettre à zéro', async () => { st.mu.draft = muNewDraft(st.mu.draft ? st.mu.draft.type : 'lourd'); await saveMu(); render(); }); break;
     case 'mu-rest': MUR.end = Math.max(MUR.end, Date.now()) + (+a.dataset.d || 30) * 1000; MUR.total += +a.dataset.d || 30; muArm(); break;
@@ -1589,11 +1597,14 @@ document.addEventListener('input', ev => {
   }
   if (t.matches('#resRadios input')) st.endTouched = true;
   if (t.id === 'sa-cname') st.saName = t.value;
+  if (t.id === 'sa-notes') { st.sa.notes = t.value.slice(0, 4000); saveSalleSoon(); }
   if (t.matches('.sa-last')) { st.sa.last[t.dataset.id] = t.value.slice(0, 24); saveSalleSoon(); }
   if (t.matches('.sa-week')) { st.sa.week[+t.dataset.i] = +t.value; saveSalleSoon(); }
   if (t.matches('.muset [data-k]')) { const r = muSetFrom(t); if (r) { const k = t.dataset.k; r.s[k] = k === 'rir' ? (t.value === '' ? '' : +t.value) : num(t.value, r.s[k]); saveMuSoon(); } }
 });
+document.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('saeq')) st.saEqOpen = ev.target.open; }, true);
 document.addEventListener('change', async ev => {
+  if (ev.target.id === 'sa-cam' || ev.target.id === 'sa-gal') { const fs = [...(ev.target.files || [])]; ev.target.value = ''; if (fs.length) await saAddFiles(fs); return; }
   const t = ev.target;
   if (t.id === 'fitfile' && t.files[0]) handleFit(t.files[0]);
   else if (t.id === 'restore' && t.files[0]) restore(t.files[0]);
@@ -1862,21 +1873,131 @@ async function muSubmit(f) {
 let saSaveT = 0;
 async function saveSalle(msg) { await persist('kv', st.sa, 'salle'); if (msg) toast(msg); }
 function saveSalleSoon() { clearTimeout(saSaveT); saSaveT = setTimeout(() => saveSalle(), 400); }
+/* Photos de la salle : gardées sur le téléphone (hors sauvegarde), pour les envoyer à Claude */
+const SA_MAX_PHOTOS = 24;
+async function saLoadPhotos() {
+  if (st.saPhotos) return;
+  st.saPhotos = [];
+  try { const a = await idb.get('kv', 'sallePhotos'); if (Array.isArray(a)) st.saPhotos = a; } catch (e) { /* ignoré */ }
+  if (st.view === 'estonie') render();
+}
+async function saSavePhotos() { try { await idb.put('kv', st.saPhotos || [], 'sallePhotos'); } catch (e) { toast('Pas assez de place pour garder les photos.'); } }
+function saShrink(file) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.75));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); res(null); };
+    img.src = url;
+  });
+}
+async function saAddFiles(files) {
+  await saLoadPhotos();
+  let n = 0;
+  for (const f of files) {
+    if (/^video\//.test(f.type)) { (st.saVideos = st.saVideos || []).push({ id: uid(), file: f, name: f.name || 'video.mp4' }); n++; continue; }
+    if (!/^image\//.test(f.type)) continue;
+    if (st.saPhotos.length >= SA_MAX_PHOTOS) { toast(`${SA_MAX_PHOTOS} photos maximum : envoie-les à Claude puis efface-les.`); break; }
+    const data = await saShrink(f);
+    if (data) { st.saPhotos.push({ id: uid(), date: Z.today(), data }); n++; }
+  }
+  await saSavePhotos();
+  render();
+  if (n) toast(n > 1 ? n + ' fichiers ajoutés.' : 'Ajouté.');
+}
+async function saShare() {
+  const files = [];
+  (st.saPhotos || []).forEach((p, i) => {
+    const b = atob(p.data.split(',')[1]), u = new Uint8Array(b.length);
+    for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k);
+    files.push(new File([u], `salle-${i + 1}.jpg`, { type: 'image/jpeg' }));
+  });
+  (st.saVideos || []).forEach(v => files.push(v.file));
+  const text = 'Voici le matériel de ma salle de muscu en Estonie. Donne-moi la liste à coller dans l’onglet Estonie de Zone Optimale : une ligne « Matériel : … » avec les noms des machines, puis une ligne « + Nom (ce qu’elle travaille) » pour chaque machine spéciale.';
+  if (!files.length) { toast('Ajoute d’abord des photos ou une vidéo.'); return; }
+  try {
+    if (!navigator.canShare || !navigator.canShare({ files })) throw new Error('partage');
+    await navigator.share({ files, text, title: 'Ma salle en Estonie' });
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    toast('Ton navigateur ne peut pas partager ces fichiers : envoie-les à Claude depuis ta galerie.');
+  }
+}
+/* Dictée : la reconnaissance vocale du navigateur si elle marche, sinon le micro du clavier */
+function saMicUI() { const b = $('#sa-mic'); if (b) { b.setAttribute('aria-pressed', !!st.saRec); b.querySelector('span').textContent = st.saRec ? 'J’écoute… touche pour finir' : 'Dicter'; } }
+function saDictate() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, ta = $('#sa-notes');
+  if (st.saRec) { try { st.saRec.stop(); } catch (e) { /* ignoré */ } return; }
+  if (!SR) { ta.focus(); toast('Touche le micro de ton clavier pour dicter.'); return; }
+  const r = new SR();
+  r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true;
+  let base = ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '';
+  r.onresult = e => {
+    let tmp = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) base += t.trim() + ', '; else tmp += t;
+    }
+    ta.value = base + tmp; st.sa.notes = ta.value;
+  };
+  r.onerror = e => {
+    st.saRec = null; saMicUI();
+    if (e.error !== 'aborted' && e.error !== 'no-speech') { ta.focus(); toast('La dictée ne marche pas dans ce navigateur : touche le micro de ton clavier.'); }
+  };
+  r.onend = () => { st.saRec = null; saMicUI(); if (ta.value.trim()) saAnalyse(); else saveSalleSoon(); };
+  try { r.start(); st.saRec = r; saMicUI(); } catch (e) { st.saRec = null; ta.focus(); toast('Touche le micro de ton clavier pour dicter.'); }
+}
+function saAnalyse() {
+  const s = st.sa, ta = $('#sa-notes');
+  if (ta) s.notes = ta.value.slice(0, 4000);
+  const r = SALLE.parse(s.notes);
+  r.add.forEach(id => { s.eq[id] = true; });
+  r.remove.forEach(id => { s.eq[id] = false; });
+  const known = new Set(s.custom.map(c => c.name.toLowerCase()));
+  const added = r.custom.filter(c => !known.has(c.name.toLowerCase()));
+  s.custom.push(...added);
+  st.saRes = { add: r.add, remove: r.remove, custom: added };
+  render(); saveSalle();
+}
 function renderSalle() {
   const el = $('#v-estonie'), s = st.sa, n = SALLE.count(s);
-  const prog = n >= 3 ? SALLE.build(s, st.mu) : null;
+  if (!st.saPhotos) saLoadPhotos();
+  const prog = n >= 3 ? SALLE.build(s, st.mu) : null, R = st.saRes;
+  const photos = st.saPhotos || [], vids = st.saVideos || [];
   const seg = (act, vals, cur, lab) => `<div class="seg" role="group">${vals.map(v => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${esc(lab(v))}</button>`).join('')}</div>`;
+  const names = ids => ids.map(id => esc(SALLE.EQUIP_NAME[id])).join(', ');
   el.innerHTML = `
   <div class="hero"><div class="wrap">
-    <div class="day"><h1>Estonie</h1><span class="chip">Programme salle</span><span class="chip">${n} équipement${n > 1 ? 's' : ''}</span></div>
-    <p class="goal">Coche ce qu’il y a dans ta salle : l’appli construit ton programme. Tes objectifs ne changent pas (dips, développé couché, tractions), et tes cibles de l’onglet Muscu servent de charges de départ.</p>
+    <div class="day"><h1>Estonie</h1><span class="chip">${n} équipement${n > 1 ? 's' : ''}</span></div>
+    <h3 class="sah">Objectif</h3>
+    ${seg('sa-goal', Object.keys(SALLE.GOALS), s.goal, v => SALLE.GOALS[v])}
+    <p class="goal">${s.goal === 'force' ? 'Dips, développé couché et tractions en top set + backoffs, comme à la maison, avec les compléments que permettent les machines.' : s.goal === 'escalade' ? 'Doigts, tirage et blocages en priorité, plus des antagonistes pour protéger tes épaules. Pas de séance doigts la veille d’une séance de grimpe.' : 'Tes 3 exercices de force, plus doigts, blocages et protection des épaules pour la grimpe. Pas de séance doigts la veille d’une séance de grimpe.'}</p>
   </div></div>
   <div class="sec"><div class="wrap">
-    <h2>Ta salle</h2><p class="lead">Touche un équipement pour le cocher.</p>
-    ${SALLE.EQUIP.map(g => `<h3 class="sah">${esc(g.g)}</h3><div class="eqs">${g.items.map(([id, name]) => `<button type="button" class="eq" data-act="sa-eq" data-id="${id}" aria-pressed="${!!s.eq[id]}">${esc(name)}</button>`).join('')}</div>`).join('')}
-    <h3 class="sah">Une machine qui n’est pas dans la liste</h3>
-    <div class="saadd"><input id="sa-cname" type="text" maxlength="60" value="${esc(st.saName || '')}" placeholder="ex. Presse pectoraux inclinée Hammer"><select id="sa-crole" aria-label="Elle travaille quoi ?">${SALLE.CUSTOM_ROLES.map(r => `<option value="${r}">${esc(SALLE.ROLE_NAME[r])}</option>`).join('')}</select><button type="button" class="btn" data-act="sa-add">Ajouter</button></div>
-    ${s.custom.length ? `<div class="eqs">${s.custom.map((c, i) => `<span class="eq on">${esc(c.name)} <small>${esc(SALLE.ROLE_NAME[c.role])}</small> <button type="button" class="x" data-act="sa-delc" data-i="${i}" aria-label="Retirer ${esc(c.name)}">×</button></span>`).join('')}</div>` : ''}
+    <h2>Fais le tour de ta salle</h2>
+    <p class="lead">Dis ou écris ce que tu vois, machine par machine, puis touche « Lire ». Tu peux dire ce qui manque (« pas de smith »).</p>
+    <div class="satools">
+      <button type="button" class="satool" id="sa-mic" data-act="sa-mic" aria-pressed="${!!st.saRec}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>${st.saRec ? 'J’écoute… touche pour finir' : 'Dicter'}</span></button>
+      <label class="satool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Photo</span><input type="file" id="sa-cam" accept="image/*" capture="environment" hidden></label>
+      <label class="satool"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/></svg><span>Galerie ou vidéo</span><input type="file" id="sa-gal" accept="image/*,video/*" multiple hidden></label>
+    </div>
+    <textarea id="sa-notes" class="sanotes" rows="4" maxlength="4000" placeholder="ex. haltères jusqu’à 40 kg, 2 racks, banc inclinable, poulie vis-à-vis, presse à cuisses, pas de smith, une poutre et un mur de bloc">${esc(s.notes)}</textarea>
+    <div class="row"><button type="button" class="btn go" data-act="sa-read">Lire</button>${s.notes ? '<button type="button" class="btn quiet" data-act="sa-clear">Effacer le texte</button>' : ''}</div>
+    ${R ? `<div class="sares">${R.add.length ? `<p><b>Coché :</b> ${names(R.add)}</p>` : ''}${R.remove.length ? `<p><b>Absent :</b> ${names(R.remove)}</p>` : ''}${R.custom.length ? `<p><b>Machines perso :</b> ${R.custom.map(c => esc(c.name) + ' (' + esc(SALLE.ROLE_NAME[c.role]) + ')').join(', ')}</p>` : ''}${!R.add.length && !R.remove.length && !R.custom.length ? '<p>Je n’ai reconnu aucun matériel. Écris le nom des machines, par exemple « presse à cuisses, poulie, tirage vertical ».</p>' : ''}</div>` : ''}
+    ${photos.length || vids.length ? `<h3 class="sah">Tes photos (${photos.length + vids.length})</h3>
+      <div class="saphotos">${photos.map(p => `<figure><img src="${p.data}" alt="Photo de la salle"><button type="button" class="x" data-act="sa-delp" data-id="${esc(p.id)}" aria-label="Effacer cette photo">×</button></figure>`).join('')}${vids.map(v => `<figure class="vid"><span>Vidéo<br><small>${esc(v.name.slice(0, 18))}</small></span><button type="button" class="x" data-act="sa-delv" data-id="${esc(v.id)}" aria-label="Retirer cette vidéo">×</button></figure>`).join('')}</div>
+      <div class="row"><button type="button" class="btn go" data-act="sa-share">Envoyer à Claude</button></div>
+      <p class="small muted">Choisis Claude dans la liste de partage. Claude te répond avec la liste du matériel : copie-la dans la case au-dessus et touche « Lire ».${vids.length ? ' Les vidéos ne sont pas gardées après la fermeture de l’appli.' : ''}</p>` : ''}
+    <details class="saeq"${st.saEqOpen ?? n < 3 ? ' open' : ''}><summary>Matériel coché (${n}) : vérifier ou corriger</summary>
+      ${SALLE.EQUIP.map(g => `<h3 class="sah">${esc(g.g)}</h3><div class="eqs">${g.items.map(([id, name]) => `<button type="button" class="eq" data-act="sa-eq" data-id="${id}" aria-pressed="${!!s.eq[id]}">${esc(name)}</button>`).join('')}</div>`).join('')}
+      <h3 class="sah">Une machine qui n’est pas dans la liste</h3>
+      <div class="saadd"><input id="sa-cname" type="text" maxlength="60" value="${esc(st.saName || '')}" placeholder="ex. Presse pectoraux inclinée Hammer"><select id="sa-crole" aria-label="Elle travaille quoi ?">${SALLE.CUSTOM_ROLES.map(r => `<option value="${r}">${esc(SALLE.ROLE_NAME[r])}</option>`).join('')}</select><button type="button" class="btn" data-act="sa-add">Ajouter</button></div>
+      ${s.custom.length ? `<div class="eqs">${s.custom.map((c, i) => `<span class="eq on">${esc(c.name)} <small>${esc(SALLE.ROLE_NAME[c.role])}</small> <button type="button" class="x" data-act="sa-delc" data-i="${i}" aria-label="Retirer ${esc(c.name)}">×</button></span>`).join('')}</div>` : ''}
+    </details>
   </div></div>
   <div class="sec"><div class="wrap sagrid">
     <div><h3 class="sah">Séances par semaine</h3>${seg('sa-days', [2, 3, 4], s.days, v => v + ' séances')}</div>
@@ -1885,7 +2006,7 @@ function renderSalle() {
   </div></div>
   <div class="sec"><div class="wrap">
     <h2>Ton programme</h2>
-    ${!prog ? '<div class="empty">Coche au moins 3 équipements de ta salle pour voir ton programme.</div>' : `
+    ${!prog ? '<div class="empty">Fais le tour de ta salle (au moins 3 équipements) pour voir ton programme.</div>' : `
       <p class="lead">Lourd = top set + 2 backoffs comme à la maison, jamais à l’échec. Les charges des machines, tu les trouves à la 1ʳᵉ séance : une charge où il te reste 1 à 2 reps à la fin de la série. Note-la dans la case, elle restera pour la fois suivante.</p>
       ${prog.missing.length ? `<p class="sawarn">Il manque du matériel pour : ${prog.missing.map(r => esc(SALLE.ROLE_NAME[r])).join(', ')}. Coche-le s’il existe dans ta salle.</p>` : ''}
       <div class="sadays">${prog.days.map((d, di) => `<article class="saday">
@@ -1893,7 +2014,7 @@ function renderSalle() {
         <ol class="salist">${d.list.map(x => { const S = SALLE.SCHEMES[x.scheme]; return `<li>
           <div class="sax"><b>${esc(x.ex.name)}</b><span class="satag ${x.scheme}">${esc(S.label)}</span></div>
           <div class="small">${esc(S.sets)} · repos ${esc(S.rest)}</div>
-          ${x.start ? `<div class="small sastart">Départ : ${esc(x.start)}</div>` : ''}
+          ${x.start ? `<div class="small sastart">${/^Départ/.test(x.start) ? '' : 'Départ : '}${esc(x.start)}</div>` : ''}
           ${x.alts.length ? `<div class="small muted">Si c’est pris : ${x.alts.map(a => esc(a.name)).join(' · ')}</div>` : ''}
           <label class="salast"><span>Ma charge</span><input type="text" maxlength="24" class="sa-last" data-id="${esc(x.ex.id)}" value="${esc(s.last[x.ex.id] || '')}" placeholder="ex. 40 kg × 10"></label>
         </li>`; }).join('')}</ol>
@@ -1907,7 +2028,14 @@ function route() {
   const h = location.hash.slice(1);
   st.view = VIEWS.includes(h) ? h : 'aujourdhui';
   $$('.view').forEach(v => { v.hidden = v.id !== 'v-' + st.view; });
-  $$('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + st.view ? 'page' : 'false'));
+  const sec = ['muscu', 'estonie'].includes(st.view) ? st.view : 'velo';
+  if (sec === 'velo') st.lastVelo = st.view;
+  document.body.dataset.sec = sec;
+  $$('.subnav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + st.view ? 'page' : 'false'));
+  $$('.tabbar a').forEach(a => {
+    a.setAttribute('aria-current', a.dataset.sec === sec ? 'page' : 'false');
+    if (a.dataset.sec === 'velo') a.setAttribute('href', '#' + (st.lastVelo || 'aujourdhui'));
+  });
   render();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });

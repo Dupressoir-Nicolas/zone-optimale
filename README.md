@@ -8,7 +8,8 @@ Appli d’entraînement vélo sur home trainer, guidée par la fréquence cardia
 - Tests de progression (test étalon, test FC seuil), suivi de la charge et de la forme.
 - Export des séances vers un Garmin Edge (.fit) et vers l’agenda (.ics).
 - Onglet Muscu : séance lourde (lundi, top set + backoffs) et volume (vendredi) pour dips, développé couché haltères et tractions lestées, minuteur de repos, cibles qui progressent toutes seules, 1RM estimé.
-- Onglet Estonie : coche le matériel de ta salle, l’appli construit un programme de 2 à 4 séances (dips, développé couché et tractions en top set + backoffs, compléments selon les machines), avec des alternatives si une machine est prise.
+- Onglet Estonie : fais le tour de ta salle en dictant ou en écrivant ce que tu vois (l’appli coche le matériel reconnu, comprend « pas de… » et les lignes « + Nom (ce qu’elle travaille) »), prends des photos et envoie-les à Claude, choisis l’objectif (force, escalade ou les deux) : l’appli construit un programme de 2 à 4 séances avec des alternatives si une machine est prise.
+- Navigation : barre d’onglets fixe en bas (Vélo, Muscu, Estonie).
 - Alarme de fin de repos : la petite appli Android ZO Minuteur (dossier `android/`, fabriquée par GitHub Actions et publiée dans les Releases) règle une vraie alarme à chaque « Fait », qui sonne même quand une autre appli est ouverte.
 
 ## Installer sur Android

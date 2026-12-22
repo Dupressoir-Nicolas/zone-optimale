@@ -74,7 +74,18 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html
 .upd{background:var(--jaune);color:var(--noir)}
 .upd .wrap{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding-block:8px;font-weight:600}
 .upd .btn{border-color:var(--noir)}
-@media(max-width:640px){.nav{margin-left:0;width:100%;order:3}.acts{order:2;margin-left:auto}}
+@media(max-width:640px){.nav{margin-left:0;width:100%;order:3}.acts{order:2;margin-left:auto}.subnav a{flex:1;justify-content:center;padding:0 6px}}
+/* Barre d'onglets fixe en bas : gros boutons faciles à toucher au pouce */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 18px rgba(0,0,0,.08)}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:64px;text-decoration:none;font-weight:700;font-size:14px;color:var(--ink2);touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.tabbar a:active{background:var(--field2)}
+.tabbar a[aria-current=page]{color:var(--ink);box-shadow:inset 0 3px 0 var(--ink)}
+.tabbar svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:900px){.tabbar{left:50%;right:auto;width:560px;transform:translateX(-50%);border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0}}
+body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+.nav a,.btn,button{touch-action:manipulation}
+body:not([data-sec=velo]) .subnav,body:not([data-sec=velo]) #btBtn{display:none}
+#toast{bottom:calc(82px + env(safe-area-inset-bottom))!important}
 </style>
 <div class="upd" id="upd" hidden role="status"><div class="wrap"><span>Une nouvelle version de l’appli est prête.</span><button class="btn sm" data-act="doupdate">Mettre à jour</button></div></div>
 <header class="top">
@@ -84,11 +95,16 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html
       Zone Optimale
     </a>
     <div class="acts"><button class="btn sm" id="installBtn" data-act="install" hidden>Installer</button><button class="btn sm bt" id="btBtn" data-act="bt" data-s="off"><i class="dot" aria-hidden="true"></i>Connecter la ceinture</button></div>
-    <nav class="nav" aria-label="Sections">
-      <a href="#aujourdhui">Aujourd’hui</a><a href="#plan">Plan</a><a href="#zones">Zones</a><a href="#progres">Progrès</a><a href="#muscu">Muscu</a><a href="#estonie">Estonie</a>
+    <nav class="nav subnav" aria-label="Vélo">
+      <a href="#aujourdhui">Aujourd’hui</a><a href="#plan">Plan</a><a href="#zones">Zones</a><a href="#progres">Progrès</a>
     </nav>
   </div>
 </header>
+<nav class="tabbar" aria-label="Sections">
+  <a href="#aujourdhui" data-sec="velo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h6l3.5 7.5M9 9 12 16.5h-1M14 5.5h2.5L18.5 16.5"/></svg>Vélo</a>
+  <a href="#muscu" data-sec="muscu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6.5v11M18 6.5v11M21 9v6M6 12h12"/></svg>Muscu</a>
+  <a href="#estonie" data-sec="estonie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 9.5 8l4 7 2.5-4 5 9z"/><path d="M9.5 8V3.5l4 1.5-4 1.5"/></svg>Estonie</a>
+</nav>
 
 <style>
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:9px 18px;border-radius:8px;border:1.5px solid currentColor;background:transparent;font-weight:600;cursor:pointer;text-decoration:none;line-height:1.2}
@@ -269,7 +285,7 @@ details.data summary{cursor:pointer;color:var(--ink2);font-size:14px;min-height:
 .muform legend{font-weight:700;padding:0 6px}
 .mucheck{align-content:end}.mucheck span{display:flex;gap:8px;align-items:center;min-height:44px}.mucheck input{width:20px;height:20px;accent-color:var(--ink)}
 .musets{margin:4px 0 0;padding-left:18px}
-.murest{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:70;width:min(520px,calc(100vw - 24px));display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px 16px;border-radius:12px;background:var(--noir);color:#fff;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.murest{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:70;width:min(520px,calc(100vw - 24px));display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px 16px;border-radius:12px;background:var(--noir);color:#fff;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.3)}
 .murest span{display:block;font-size:14px;color:#b9c0c8}
 .murest b{font:700 40px/1 var(--disp);font-variant-numeric:tabular-nums}
 .murest .btn{color:#fff}
@@ -303,6 +319,20 @@ body:has(.murest:not([hidden])) #foot{padding-bottom:110px!important}
 .sastart{font-weight:600}
 .salast{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;font-weight:600;color:var(--ink2)}
 .salast input{flex:1;max-width:220px;padding:6px 8px;font-size:15px}
+.satools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 10px}
+.satool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:78px;border-radius:12px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);font:600 14px/1.2 inherit;text-align:center;cursor:pointer;touch-action:manipulation;padding:6px}
+.satool svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.satool[aria-pressed=true]{background:var(--rouge);border-color:var(--rouge);color:#fff;animation:blink 1.2s steps(2,start) infinite alternate}
+.sanotes{width:100%;padding:10px 12px;font-size:16px;line-height:1.4;border-radius:10px;resize:vertical}
+.sares{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--field)}
+.sares p{margin:4px 0}
+.saphotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.saphotos figure{position:relative;margin:0;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--field)}
+.saphotos img{width:100%;height:100%;object-fit:cover;display:block}
+.saphotos .vid{display:grid;place-items:center;text-align:center;font-weight:700}
+.saphotos .x{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.saeq{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+.saeq summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
 </style>
 <section id="v-estonie" class="view" aria-label="Estonie" hidden></section>
 
