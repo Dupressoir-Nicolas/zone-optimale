@@ -14,7 +14,7 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const st = { sa: SALLE.norm({}), mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
@@ -1692,7 +1692,7 @@ function muNotifAsk() {
 const ZOM_APK = 'https://github.com/Dupressoir-Nicolas/zone-optimale/releases/latest/download/zo-minuteur.apk';
 function muZom(action, sec, label) {
   let q = 'action=' + action;
-  if (action === 'start') q += '&sec=' + Math.max(1, Math.round(sec)) + '&label=' + encodeURIComponent(label || 'Série suivante');
+  if (action === 'start') q += '&sec=' + Math.max(1, Math.round(sec)) + '&label=' + encodeURIComponent(label || 'Série suivante') + '&via=' + (st.mu.zomVia === 'alarm' ? 'alarm' : 'clock');
   const url = 'intent://timer?' + q + '#Intent;scheme=zominuteur;package=fr.dupressoir.zominuteur;end';
   window.__zomLast = url;
   try { location.href = url; } catch (e) { /* ignoré */ }
@@ -1710,7 +1710,8 @@ function muRest(sec, label) {
   MUR.end = Date.now() + sec * 1000; MUR.total = sec; MUR.label = label || 'Repos';
   muArm();
 }
-function muRestStop() { if (st.mu.zom && MUR.end > Date.now()) muZom('cancel'); clearInterval(MUR.timer); clearTimeout(MUR.to); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; muNotifClear(); }
+const muClock = () => st.mu.zom && st.mu.zomVia !== 'alarm';
+function muRestStop() { if (st.mu.zom && !muClock() && MUR.end > Date.now()) muZom('cancel'); clearInterval(MUR.timer); clearTimeout(MUR.to); MUR.end = 0; const b = $('#murest'); if (b) b.hidden = true; muNotifClear(); }
 async function muNotify() {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
@@ -1726,7 +1727,7 @@ function muRestTick() {
   if (!b) { b = document.createElement('div'); b.id = 'murest'; b.className = 'murest'; document.body.appendChild(b); }
   const left = Math.max(0, Math.ceil((MUR.end - Date.now()) / 1000));
   b.hidden = false;
-  b.innerHTML = `<div><span>${esc(MUR.label)}</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b></div><div class="row"><button class="btn sm" data-act="mu-rest" data-d="30">+30 s</button><button class="btn sm" data-act="mu-reststop">${left ? 'Passer' : 'Fermer'}</button></div><i style="width:${MUR.total ? (1 - left / MUR.total) * 100 : 100}%"></i>`;
+  b.innerHTML = `<div><span>${esc(MUR.label)}</span><b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b></div><div class="row">${muClock() ? '' : '<button class="btn sm" data-act="mu-rest" data-d="30">+30 s</button>'}<button class="btn sm" data-act="mu-reststop">${left ? 'Passer' : 'Fermer'}</button></div><i style="width:${MUR.total ? (1 - left / MUR.total) * 100 : 100}%"></i>`;
   if (!left) {
     clearInterval(MUR.timer); clearTimeout(MUR.to);
     if (MUR.rang) return;
@@ -1793,7 +1794,11 @@ function renderMuscu() {
       <label class="f mucheck"><span><input type="checkbox" name="trac"${m.trac ? ' checked' : ''}> Tractions lestées dans les séances</span></label></div>
       <fieldset><legend>Alarme de fin de repos</legend>
         <label class="f mucheck"><span><input type="checkbox" name="zom"${m.zom ? ' checked' : ''}> Alarme de repos avec l’appli ZO Minuteur</span></label>
-        <p class="small muted" style="margin:6px 0 0">Une page web ne peut pas sonner quand tu es sur une autre appli. ZO Minuteur règle une vraie alarme Android à chaque « Fait » : elle sonne au volume alarme, même sur Instagram ou avec ta musique. <a href="${ZOM_APK}">Télécharger ZO Minuteur</a>, installe-la, ouvre-la une fois et touche « Tester l’alarme », puis coche cette case.</p>
+        <div class="muvia" role="radiogroup" aria-label="Ce qui sonne">
+          <label class="f mucheck"><span><input type="radio" name="zomvia" value="clock"${m.zomVia !== 'alarm' ? ' checked' : ''}> Minuteur de l’Horloge du téléphone (recommandé)</span></label>
+          <label class="f mucheck"><span><input type="radio" name="zomvia" value="alarm"${m.zomVia === 'alarm' ? ' checked' : ''}> Alarme de ZO Minuteur (avec +30 s et Passer)</span></label>
+        </div>
+        <p class="small muted" style="margin:6px 0 0">Une page web n’a pas le droit de lancer le minuteur de l’Horloge : seule une appli installée le peut. ZO Minuteur sert de pont. À chaque « Fait », il démarre Horloge → Minuteur, qui sonne même sur Instagram ou avec ta musique. Ce minuteur ne peut plus être changé depuis Zone Optimale : pour l’arrêter plus tôt, utilise sa notification. <a href="${ZOM_APK}">Télécharger ZO Minuteur</a>, installe-la, ouvre-la une fois et touche « Tester le minuteur de l’Horloge », puis coche cette case.</p>
       </fieldset>
       ${MU.ORDER.map(id => { const x = m.ex[id], L = MU.EXERCISES[id].lest ? 'lest' : 'kg / haltère'; return `<fieldset><legend>${esc(MU.EXERCISES[id].name)}</legend><div class="grid2">
         <label class="f">Top set, ${L}<input name="${id}-tk" type="number" inputmode="decimal" step="0.25" min="0" value="${x.top.kg}"></label>
@@ -1858,7 +1863,7 @@ function muOpenEntry(id) {
 }
 async function muSubmit(f) {
   const fd = new FormData(f), m = st.mu;
-  m.bw = num(fd.get('bw'), m.bw); m.trac = !!fd.get('trac'); m.zom = !!fd.get('zom');
+  m.bw = num(fd.get('bw'), m.bw); m.trac = !!fd.get('trac'); m.zom = !!fd.get('zom'); m.zomVia = fd.get('zomvia') === 'alarm' ? 'alarm' : 'clock';
   for (const id of MU.ORDER) {
     const x = m.ex[id];
     x.top = { kg: Math.max(0, num(fd.get(id + '-tk'), x.top.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-tr'), x.top.reps))) };

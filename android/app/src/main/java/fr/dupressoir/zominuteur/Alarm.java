@@ -1,5 +1,6 @@
 package fr.dupressoir.zominuteur;
 
+import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -13,6 +14,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.AlarmClock;
 
 /** Alarme de fin de repos : programmée avec AlarmManager, elle sonne au volume « alarme » même si une autre appli joue du son. */
 final class Alarm {
@@ -107,6 +109,20 @@ final class Alarm {
         Notification n = b.build();
         n.flags |= Notification.FLAG_INSISTENT;
         c.getSystemService(NotificationManager.class).notify(NOTIF_ID, n);
+    }
+
+    /** Démarre le minuteur de l'appli Horloge du téléphone (Horloge → Minuteur). Renvoie false si aucune Horloge ne l'accepte. */
+    static boolean clockTimer(Activity a, int sec, String label) {
+        Intent i = new Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, sec)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label != null && !label.isEmpty() ? label : "Repos")
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+        try {
+            a.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static boolean canNotify(Context c) {

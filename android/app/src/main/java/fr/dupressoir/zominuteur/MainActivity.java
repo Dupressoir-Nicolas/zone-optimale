@@ -35,13 +35,18 @@ public class MainActivity extends Activity {
 
         TextView title = text("ZO Minuteur", 30, true);
         col.addView(title);
-        col.addView(text("L'alarme de fin de repos de Zone Optimale. Elle sonne au volume « alarme », même quand tu es sur Instagram ou que ta musique tourne.", 16, false));
+        col.addView(text("Le pont entre Zone Optimale et ton téléphone : à chaque « Fait », il démarre le minuteur de ton Horloge (ou sa propre alarme si tu préfères). Ça sonne même quand tu es sur Instagram ou que ta musique tourne.", 16, false));
 
         status = text("", 16, true);
         status.setPadding(0, dp(16), 0, dp(8));
         col.addView(status);
 
-        col.addView(button("Tester l'alarme (dans 5 s)", () -> { Alarm.schedule(this, 5, "Test de ZO Minuteur"); refresh(); }));
+        col.addView(button("Tester le minuteur de l'Horloge (10 s)", () -> {
+            if (!Alarm.clockTimer(this, 10, "Test Zone Optimale")) {
+                status.setText("⚠ Ton Horloge n'accepte pas les minuteurs d'autres applis. Choisis « Alarme ZO Minuteur » dans Zone Optimale.");
+            }
+        }));
+        col.addView(button("Tester l'alarme ZO Minuteur (5 s)", () -> { Alarm.schedule(this, 5, "Test de ZO Minuteur"); refresh(); }));
         col.addView(button("Arrêter l'alarme", () -> { Alarm.cancel(this); refresh(); }));
         col.addView(button("Autoriser les notifications", () -> {
             Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
@@ -55,7 +60,7 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Alarm.APP_URL)));
         }));
 
-        TextView help = text("Dans Zone Optimale : onglet Muscu → Réglages muscu → coche « Alarme de repos avec ZO Minuteur ». Ensuite, chaque « Fait » règle l'alarme toute seule. Tu n'as rien à faire dans cette appli.", 14, false);
+        TextView help = text("Dans Zone Optimale : onglet Muscu → Réglages muscu → coche « Alarme de repos avec ZO Minuteur » et choisis « Minuteur de l'Horloge ». Ensuite, chaque « Fait » démarre le minuteur tout seul. Tu n'as rien à faire dans cette appli.", 14, false);
         help.setPadding(0, dp(16), 0, 0);
         col.addView(help);
 
