@@ -267,9 +267,9 @@ function startLoad(ex, scheme, mu) {
   if (ex.id === 'maxhang') return 'Départ : +4 kg à la ceinture (tu tiens 20 s au poids du corps sur 19 mm), ajoute 1 à 2 kg quand les 6 passent facilement';
   if (!mu || !mu.ex) return '';
   const fr = n => String(Math.round(n * 4) / 4).replace('.', ',');
-  if (ex.lest && /^dips/.test(ex.id) && mu.ex.dips) return scheme === 'lourd' ? `Top set ${fr(mu.ex.dips.top.kg)} kg de lest × ${mu.ex.dips.top.reps}, backoffs ${fr(mu.ex.dips.back.kg)} kg` : `Environ ${fr(mu.ex.dips.back.kg * 0.75)} kg de lest`;
-  if (ex.lest && /^trac/.test(ex.id) && mu.ex.trac) return scheme === 'lourd' ? `Top set ${fr(mu.ex.trac.top.kg)} kg de lest × ${mu.ex.trac.top.reps}, backoffs ${fr(mu.ex.trac.back.kg)} kg` : `Environ ${fr(Math.max(0, mu.ex.trac.back.kg - 2.5))} kg de lest`;
-  if (ex.dc && mu.ex.dc) return scheme === 'lourd' ? `Top set ${fr(mu.ex.dc.top.kg)} kg par haltère × ${mu.ex.dc.top.reps}, backoffs ${fr(mu.ex.dc.back.kg)} kg` : `Environ ${Math.round(mu.ex.dc.back.kg * 0.9)} kg par haltère`;
+  if (ex.lest && /^dips/.test(ex.id) && mu.ex.dips) return scheme === 'lourd' ? `Top set ${fr(mu.ex.dips.top.kg)} kg de lest × ${mu.ex.dips.top.reps}, backoffs ${fr(mu.ex.dips.back.kg)} kg` : `Environ ${fr(mu.ex.dips.vol ? mu.ex.dips.vol.kg : mu.ex.dips.back.kg * 0.75)} kg de lest`;
+  if (ex.lest && /^trac/.test(ex.id) && mu.ex.trac) return scheme === 'lourd' ? `Top set ${fr(mu.ex.trac.top.kg)} kg de lest × ${mu.ex.trac.top.reps}, backoffs ${fr(mu.ex.trac.back.kg)} kg` : `Environ ${fr(mu.ex.trac.vol ? mu.ex.trac.vol.kg : Math.max(0, mu.ex.trac.back.kg - 2.5))} kg de lest`;
+  if (ex.dc && mu.ex.dc) return scheme === 'lourd' ? `Top set ${fr(mu.ex.dc.top.kg)} kg par haltère × ${mu.ex.dc.top.reps}, backoffs ${fr(mu.ex.dc.back.kg)} kg` : `Environ ${fr(mu.ex.dc.vol ? mu.ex.dc.vol.kg : Math.round(mu.ex.dc.back.kg * 0.9))} kg par haltère`;
   return '';
 }
 

@@ -1769,9 +1769,9 @@ function renderMuscu() {
     <p class="small muted">Touche « Fait » après chaque série : le minuteur de repos démarre (3 min 30 après le top set, 2 min 30 entre les backoffs, 2 min en volume).</p>
   </div></div>
   <div class="sec"><div class="wrap cols">
-    <div><h2>Prochaine séance lourde</h2><p class="lead">Les cibles avancent toutes seules après chaque séance lourde réussie.</p>
-      <table class="stack"><thead><tr><th>Exercice</th><th>Top set</th><th>Backoffs</th><th class="n">1RM estimé</th></tr></thead><tbody>
-      ${MU.exList(m).map(id => { const x = m.ex[id]; return `<tr><td>${esc(MU.EXERCISES[id].short)}</td><td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}</td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}</td><td class="n">${fr1(MU.e1rm(MU.total(m, id, x.top.kg), x.top.reps))} kg</td></tr>`; }).join('')}
+    <div><h2>Tes prochaines cibles</h2><p class="lead">Elles avancent toutes seules après chaque séance réussie.</p>
+      <table class="stack"><thead><tr><th>Exercice</th><th>Top set</th><th>Backoffs</th><th>Volume</th><th class="n">1RM estimé</th></tr></thead><tbody>
+      ${MU.exList(m).map(id => { const x = m.ex[id]; return `<tr><td>${esc(MU.EXERCISES[id].short)}</td><td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}</td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}</td><td>3 × 8 à ${esc(muKg(id, x.vol.kg))}</td><td class="n">${fr1(MU.e1rm(MU.total(m, id, x.top.kg), x.top.reps))} kg</td></tr>`; }).join('')}
       </tbody></table>
       <p class="small muted" style="margin-top:8px">1RM estimé = charge × (1 + reps / 30). Pour les dips et les tractions, la charge = poids de corps (${muFr(m.bw)} kg) + lest.</p>
     </div>
@@ -1805,7 +1805,8 @@ function renderMuscu() {
         <label class="f">Top set, reps<input name="${id}-tr" type="number" inputmode="numeric" min="1" max="30" value="${x.top.reps}"></label>
         <label class="f">Backoffs, ${L}<input name="${id}-bk" type="number" inputmode="decimal" step="0.25" min="0" value="${x.back.kg}"></label>
         <label class="f">Backoffs, reps<input name="${id}-br" type="number" inputmode="numeric" min="1" max="30" value="${x.back.reps}"></label>
-        <label class="f">Nombre de backoffs<input name="${id}-bs" type="number" inputmode="numeric" min="1" max="5" value="${x.back.sets}"></label></div></fieldset>`; }).join('')}
+        <label class="f">Nombre de backoffs<input name="${id}-bs" type="number" inputmode="numeric" min="1" max="5" value="${x.back.sets}"></label>
+        <label class="f">Volume 3 × 8, ${L}<input name="${id}-vk" type="number" inputmode="decimal" step="0.25" min="0" value="${x.vol.kg}"></label></div></fieldset>`; }).join('')}
       <div class="row"><button class="btn" type="submit">Enregistrer les réglages</button></div>
     </form>
   </div></div>`;
@@ -1841,18 +1842,18 @@ async function muFinish() {
   const date = d.date <= Z.today() ? d.date : Z.today();
   const res = MU.finish(m, d.type, d, date, uid());
   m.log.push(res.entry);
-  if (d.type === 'lourd') m.ex = res.next;
+  m.ex = res.next;
   m.draft = null; st.muType = null;
   muRestStop();
   await saveMu();
   render();
   const rows = Object.keys(res.entry.ex).map(id => {
     const x = m.ex[id], w = res.why[id];
-    return `<tr><td><b>${esc(MU.EXERCISES[id].short)}</b><br><small class="muted">1RM estimé ${fr1(res.entry.ex[id].e1rm)} kg</small></td>${d.type === 'lourd' ? `<td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}<br><small class="muted">${esc(w.top)}</small></td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}<br><small class="muted">${esc(w.back)}</small></td>` : ''}</tr>`;
+    return `<tr><td><b>${esc(MU.EXERCISES[id].short)}</b><br><small class="muted">1RM estimé ${fr1(res.entry.ex[id].e1rm)} kg</small></td>${d.type === 'lourd' ? `<td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}<br><small class="muted">${esc(w.top)}</small></td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}<br><small class="muted">${esc(w.back)}</small></td>` : `<td>3 × 8 à ${esc(muKg(id, x.vol.kg))}<br><small class="muted">${esc(w.vol)}</small></td>`}</tr>`;
   }).join('');
   openDialog(`<div class="dh"><div><div class="small muted">Séance enregistrée</div><h2>${esc(MU.TYPES[d.type].name)}</h2></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>
-    <div class="db">${d.type === 'lourd' ? '<p>Tes cibles pour la prochaine séance lourde :</p>' : '<p>Séance volume notée. Les cibles avancent après la séance lourde de lundi.</p>'}
-    <div class="scroll"><table class="stack"><thead><tr><th>Exercice</th>${d.type === 'lourd' ? '<th>Top set</th><th>Backoffs</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="db">${d.type === 'lourd' ? '<p>Tes cibles pour la prochaine séance lourde :</p>' : '<p>Tes cibles pour la prochaine séance volume :</p>'}
+    <div class="scroll"><table class="stack"><thead><tr><th>Exercice</th>${d.type === 'lourd' ? '<th>Top set</th><th>Backoffs</th>' : '<th>Volume</th>'}</tr></thead><tbody>${rows}</tbody></table></div>
     <div class="row"><button class="btn go" data-act="close">OK</button></div></div>`);
 }
 function muOpenEntry(id) {
@@ -1868,6 +1869,7 @@ async function muSubmit(f) {
     const x = m.ex[id];
     x.top = { kg: Math.max(0, num(fd.get(id + '-tk'), x.top.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-tr'), x.top.reps))) };
     x.back = { kg: Math.max(0, num(fd.get(id + '-bk'), x.back.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-br'), x.back.reps))), sets: Z.clamp(Math.round(num(fd.get(id + '-bs'), x.back.sets)), 1, 5) };
+    x.vol = { kg: Math.max(0, num(fd.get(id + '-vk'), x.vol.kg)) };
   }
   st.mu = MU.norm(m);
   if (!muStarted(st.mu.draft)) st.mu.draft = null;

@@ -1,6 +1,6 @@
 /* Zone Optimale : fonctionnement hors ligne et mises à jour */
-const VERSION = '1.6.1';
-const CACHE = 'zone-optimale-63cb95dc6e';
+const VERSION = '1.6.2';
+const CACHE = 'zone-optimale-7d58ea7c3d';
 const FILES = ["./", "app.js", "core.js", "fonts/barlow-condensed-latin-500-normal.woff2", "fonts/barlow-condensed-latin-600-normal.woff2", "fonts/barlow-condensed-latin-700-normal.woff2", "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-500-normal.woff2", "fonts/barlow-latin-600-normal.woff2", "fonts/barlow-latin-700-normal.woff2", "icons/apple-touch-icon.png", "icons/favicon-64.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "index.html", "manifest.webmanifest", "muscu-core.js", "salle-core.js"];
 
 self.addEventListener('install', ev => {

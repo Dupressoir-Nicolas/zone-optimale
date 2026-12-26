@@ -32,7 +32,7 @@ const VOLUME = { sets: 3, reps: 8 };
 const REST = { top: 210, back: 150, vol: 120, warm: 60 };
 const TYPES = {
   lourd: { name: 'Séance lourde', day: 'lundi', rule: 'Jamais à l’échec : garde 1 à 2 reps en réserve sur chaque série.' },
-  volume: { name: 'Séance volume', day: 'vendredi', rule: 'Charge des backoffs, 3 séries de 8. L’échec n’est toléré que sur la dernière série.' }
+  volume: { name: 'Séance volume', day: 'vendredi', rule: '3 séries de 8 à environ 70 % de ton max, 1 à 2 reps en réserve. L’échec n’est toléré que sur la dernière série.' }
 };
 
 function norm(o) {
@@ -45,8 +45,43 @@ function norm(o) {
       top: { kg: Number.isFinite(+t.kg) && t.kg !== null ? +t.kg : d.top.kg, reps: +t.reps > 0 ? Math.round(+t.reps) : d.top.reps },
       back: { kg: Number.isFinite(+b.kg) && b.kg !== null ? +b.kg : d.back.kg, reps: +b.reps > 0 ? Math.round(+b.reps) : d.back.reps, sets: +b.sets > 0 ? Math.min(5, Math.round(+b.sets)) : d.back.sets }
     };
+    const v = s.vol || {};
+    out.ex[id].vol = { kg: Number.isFinite(+v.kg) && v.kg !== null && v.kg !== '' ? +v.kg : volStart(out, id) };
   }
   return out;
+}
+
+
+/* ===== Séance volume : 3 × 8 à environ 70 % du max estimé =====
+   70 % et pas 75 % : ton tempo lent (3 s de descente + pause) rend chaque rep plus dure que dans la formule. */
+const VOL_PCT = 0.70, VOL_CAP = 0.75;
+function floorStep(id, kg) {
+  const e = EXERCISES[id];
+  if (e.mode === 'charge') return Math.max(0, Math.floor(kg / e.inc + 1e-9) * e.inc);
+  const under = e.steps.filter(x => x <= kg + 0.01);
+  return under.length ? under[under.length - 1] : e.steps[0];
+}
+function stepDown(id, kg) {
+  const e = EXERCISES[id];
+  if (e.mode === 'charge') return Math.max(0, r2(kg - e.inc));
+  const under = e.steps.filter(x => x < kg - 0.01);
+  return under.length ? under[under.length - 1] : e.steps[0];
+}
+const topMax = (m, id) => e1rm(total(m, id, m.ex[id].top.kg), m.ex[id].top.reps);
+const toLoad = (m, id, tot) => (EXERCISES[id].lest ? tot - m.bw : tot);
+function volStart(m, id) { return floorStep(id, toLoad(m, id, topMax(m, id) * VOL_PCT)); }
+function volCap(m, id) { return floorStep(id, toLoad(m, id, topMax(m, id) * VOL_CAP)); }
+/* Après une séance volume : +1 cran si les 3 séries de 8 passent (échec seulement sur la dernière), −1 cran si une série tombe sous 6 */
+function nextVol(m, id, done) {
+  const v = m.ex[id].vol.kg;
+  if (done.length < VOLUME.sets) return { kg: v, why: 'Séries pas toutes faites : même charge.' };
+  if (done.some(s => s.reps < 6)) { const d = stepDown(id, v); return { kg: d, why: 'Une série sous 6 reps : on baisse d’un cran.' }; }
+  const clean = done.every(s => s.reps >= VOLUME.reps) && done.slice(0, -1).every(s => s.rir !== 0);
+  if (!clean) return { kg: v, why: 'Pas encore 3 × 8 propres : même charge.' };
+  const up = stepUp(id, v);
+  const cap = volCap(m, id);
+  if (up == null || up > cap) return { kg: v, why: 'Déjà proche de ton max : même charge, vise 1 rep de plus en réserve.' };
+  return { kg: up, why: '3 × 8 réussis : charge supérieure.' };
 }
 
 /* Exercices d'une séance (les tractions peuvent être retirées) */
@@ -77,9 +112,9 @@ function plan(m, type) {
       sets.push({ t: 'top', kg: x.top.kg, reps: x.top.reps });
       for (let i = 0; i < x.back.sets; i++) sets.push({ t: 'back', kg: x.back.kg, reps: x.back.reps });
     } else {
-      for (let i = 0; i < VOLUME.sets; i++) sets.push({ t: 'vol', kg: x.back.kg, reps: VOLUME.reps, last: i === VOLUME.sets - 1 });
+      for (let i = 0; i < VOLUME.sets; i++) sets.push({ t: 'vol', kg: x.vol.kg, reps: VOLUME.reps, last: i === VOLUME.sets - 1 });
     }
-    const warm = type === 'lourd' ? warmup(m, id) : [EXERCISES[id].lest ? { kg: 0, reps: 8 } : { kg: half(x.back.kg * 0.6), reps: 8 }];
+    const warm = type === 'lourd' ? warmup(m, id) : [EXERCISES[id].lest ? { kg: 0, reps: 8 } : { kg: half(x.vol.kg * 0.6), reps: 8 }];
     return { id, warm, sets };
   });
 }
@@ -135,6 +170,14 @@ function finish(m, type, draft, date, id) {
       next[ex.id].top = { kg: nt.kg, reps: nt.reps };
       next[ex.id].back = { kg: nb.kg, reps: nb.reps, sets: nb.sets };
       why[ex.id] = { top: nt.why, back: nb.why };
+      // la charge volume ne doit jamais dépasser 75 % du nouveau max
+      const tmp = { bw: m.bw, ex: { [ex.id]: next[ex.id] } };
+      const cap = volCap(tmp, ex.id);
+      if (next[ex.id].vol.kg > cap) next[ex.id].vol = { kg: cap };
+    } else {
+      const nv = nextVol(m, ex.id, sets.filter(s => s.t === 'vol'));
+      next[ex.id].vol = { kg: nv.kg };
+      why[ex.id] = { vol: nv.why };
     }
   }
   return { entry, next, why };
@@ -179,6 +222,6 @@ function seed(m) {
 
 const setTxt = s => (s.kg ? fr(s.kg) + ' kg' : 'PDC') + ' × ' + s.reps + (s.rir != null ? ' (RIR ' + (s.rir >= 3 ? '3+' : s.rir) + ')' : '');
 
-return { HISTORY, seed, EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
+return { HISTORY, seed, volStart, volCap, nextVol, EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
 })();
 if (typeof module !== 'undefined') module.exports = MU;
