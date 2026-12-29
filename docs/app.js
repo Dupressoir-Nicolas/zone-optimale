@@ -14,7 +14,7 @@ const ZTXT = z => (z === 1 || z === 4 ? 'var(--noir)' : '#fff');
 const SHORTN = { end: 'Endu\u00adrance', tempo: 'Tempo', seuil: 'Seuil', pma: 'PMA', recup: 'Récupé\u00adration', test: 'Test éta\u00adlon', lthr: 'Test FC seuil', libre: 'Zone libre' };
 
 /* ================= État et sauvegarde (uniquement sur l'appareil) ================= */
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.7.0';
 const st = { sa: SALLE.norm({}), mu: MU.norm({}), muType: null, profile: Z.normProfile({}), log: new Map(), well: new Map(), note: '', view: 'aujourdhui', light: {}, plan: [], imp: null, endFit: null, dirty: false, updateReady: null, installEvt: null };
 const plain = o => JSON.parse(JSON.stringify(o));
 const LS = 'zone-optimale:v1';
@@ -1668,7 +1668,7 @@ window.addEventListener('resize', () => { if (PL.on) { drawStrip(); plDraw(); } 
 /* ================= Muscu (top set + backoffs) ================= */
 const muFr = n => MU.fr(n);
 const muKg = (id, kg) => (MU.EXERCISES[id].lest && !kg ? 'sans lest' : muFr(kg) + ' kg');
-const SETN = { top: 'Top set', back: 'Backoff', vol: 'Série' };
+const SETN = { top: 'Top set', back: 'Backoff', vol: 'Série', acc: 'Série' };
 let muSaveT = 0;
 async function saveMu(msg) { await persist('kv', st.mu, 'muscu'); if (msg) toast(msg); }
 function saveMuSoon() { clearTimeout(muSaveT); muSaveT = setTimeout(() => saveMu(), 400); }
@@ -1739,8 +1739,8 @@ function muRestTick() {
   } else b.classList.remove('go');
 }
 function muSetRow(id, ei, si, s, type) {
-  const rule = s.t === 'top' ? 'RIR 1 à 2' : s.t === 'back' ? 'RIR 1 à 2' : s.last ? 'échec toléré' : 'pas d’échec';
-  const n = s.t === 'top' ? 'Top set' : s.t === 'back' ? 'Backoff ' + si : 'Série ' + (si + 1);
+  const rule = s.t === 'acc' ? 'max reps, technique propre' : s.t === 'top' ? 'RIR 1 à 2' : s.t === 'back' ? 'RIR 1 à 2' : s.last ? 'échec toléré' : 'pas d’échec';
+  const n = s.label ? s.label : s.t === 'top' ? 'Top set' : s.t === 'back' ? 'Backoff ' + si : 'Série ' + (si + 1);
   return `<div class="muset${s.done ? ' done' : ''}${s.t === 'top' ? ' top' : ''}" data-e="${ei}" data-s="${si}">
     <div class="mulab"><b>${esc(n)}</b><small>${esc(rule)}</small></div>
     <label><span>${MU.EXERCISES[id].lest ? 'Lest kg' : 'kg / haltère'}</span><input type="number" inputmode="decimal" step="0.25" min="0" max="200" data-k="kg" value="${s.kg}"></label>
@@ -1762,7 +1762,7 @@ function renderMuscu() {
   <div class="sec"><div class="wrap mulist">
     ${d.ex.map((e, ei) => { const X = MU.EXERCISES[e.id]; return `<article class="muex">
       <div class="muh"><h2>${ei + 1}. ${esc(X.name)}</h2><span class="small muted">${esc(X.tempo)}</span></div>
-      <p class="muwarm"><b>Échauffement</b> ${e.warm.map(w => esc(muKg(e.id, w.kg)) + ' × ' + w.reps).join(' · ')}</p>
+      ${e.warm.length ? `<p class="muwarm"><b>Échauffement</b> ${e.warm.map(w => esc(muKg(e.id, w.kg)) + ' × ' + w.reps).join(' · ')}</p>` : ''}
       ${e.sets.map((s, si) => muSetRow(e.id, ei, si, s, type)).join('')}
     </article>`; }).join('')}
     <div class="row"><button class="btn go" data-act="mu-finish">Terminer la séance</button><button class="btn quiet" data-act="mu-reset">Remettre les cibles à zéro</button></div>
@@ -1773,6 +1773,7 @@ function renderMuscu() {
       <table class="stack"><thead><tr><th>Exercice</th><th>Top set</th><th>Backoffs</th><th>Volume</th><th class="n">1RM estimé</th></tr></thead><tbody>
       ${MU.exList(m).map(id => { const x = m.ex[id]; return `<tr><td>${esc(MU.EXERCISES[id].short)}</td><td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}</td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}</td><td>3 × 8 à ${esc(muKg(id, x.vol.kg))}</td><td class="n">${fr1(MU.e1rm(MU.total(m, id, x.top.kg), x.top.reps))} kg</td></tr>`; }).join('')}
       </tbody></table>
+      ${m.acc.on ? `<p style="margin-top:10px"><b>Finisher épaules</b> (fin de séance) : militaire ${muFr(m.acc.mil.kg)} kg × ${m.acc.mil.reps + 1}, puis 30 s après incliné × ${m.acc.inc.reps + 1} avec les mêmes haltères, puis oiseau ${muFr(m.acc.ois.kg)} kg × ${m.acc.ois.reps} par bras.</p>` : ''}
       <p class="small muted" style="margin-top:8px">1RM estimé = charge × (1 + reps / 30). Pour les dips et les tractions, la charge = poids de corps (${muFr(m.bw)} kg) + lest.</p>
     </div>
     <div><h2>Tes séances</h2><div class="tiles"><div class="tile"><span>Séances lourdes</span><b>${lourd}</b></div><div class="tile"><span>Séances volume</span><b>${vol}</b></div></div></div>
@@ -1783,8 +1784,8 @@ function renderMuscu() {
   </div></div>
   <div class="sec"><div class="wrap">
     <h2>Historique muscu</h2>
-    ${log.length ? `<div class="scroll"><table class="stack hist"><thead><tr><th>Date</th><th>Séance</th>${MU.ORDER.map(id => `<th>${esc(MU.EXERCISES[id].short)}</th>`).join('')}</tr></thead><tbody>
-      ${log.slice().reverse().map(e => `<tr class="click" data-act="mu-entry" data-id="${esc(e.id)}" tabindex="0"><td>${esc(Z.frDay(e.date))}</td><td>${esc(e.note || MU.TYPES[e.type].name)}</td>${MU.ORDER.map(id => `<td>${e.ex[id] ? esc(MU.setTxt(e.ex[id].sets.find(s => s.t === 'top') || e.ex[id].sets[0])) : ''}</td>`).join('')}</tr>`).join('')}
+    ${log.length ? `<div class="scroll"><table class="stack hist"><thead><tr><th>Date</th><th>Séance</th>${MU.ORDER.map(id => `<th>${esc(MU.EXERCISES[id].short)}</th>`).join('')}<th>Épaules</th></tr></thead><tbody>
+      ${log.slice().reverse().map(e => `<tr class="click" data-act="mu-entry" data-id="${esc(e.id)}" tabindex="0"><td>${esc(Z.frDay(e.date))}</td><td>${esc(e.note || MU.TYPES[e.type].name)}</td>${MU.ORDER.map(id => `<td>${e.ex[id] ? esc(MU.setTxt(e.ex[id].sets.find(s => s.t === 'top') || e.ex[id].sets[0])) : ''}</td>`).join('')}<td>${e.ex.mil ? 'Militaire ' + esc(MU.setTxt(e.ex.mil.sets[0])) : ''}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Aucune séance de muscu enregistrée pour l’instant.</div>'}
   </div></div>
   <div class="sec"><div class="wrap">
@@ -1792,6 +1793,11 @@ function renderMuscu() {
     <form id="muform" class="muform">
       <div class="grid2"><label class="f">Poids de corps (kg)<input name="bw" type="number" inputmode="decimal" step="0.1" min="30" max="200" value="${m.bw}"></label>
       <label class="f mucheck"><span><input type="checkbox" name="trac"${m.trac ? ' checked' : ''}> Tractions lestées dans les séances</span></label></div>
+      <fieldset><legend>Finisher épaules (fin de séance)</legend>
+        <label class="f mucheck"><span><input type="checkbox" name="accon"${m.acc.on ? ' checked' : ''}> Ajouter militaire, incliné et oiseau à la fin des séances</span></label>
+        <div class="grid2"><label class="f">Militaire et incliné, kg / haltère<input name="acc-mk" type="number" inputmode="decimal" step="0.25" min="1" value="${m.acc.mil.kg}"></label>
+        <label class="f">Oiseau, kg<input name="acc-ok" type="number" inputmode="decimal" step="0.25" min="0.5" value="${m.acc.ois.kg}"></label></div>
+      </fieldset>
       <fieldset><legend>Alarme de fin de repos</legend>
         <label class="f mucheck"><span><input type="checkbox" name="zom"${m.zom ? ' checked' : ''}> Alarme de repos avec l’appli ZO Minuteur</span></label>
         <div class="muvia" role="radiogroup" aria-label="Ce qui sonne">
@@ -1834,7 +1840,8 @@ function muToggleDone(a) {
   const lastSet = r.si === r.e.sets.length - 1, lastEx = r.ei === d.ex.length - 1;
   if (lastSet && lastEx) { muRestStop(); toast('Dernière série faite : touche « Terminer la séance ».'); return; }
   const next = lastSet ? 'Prochain exercice : ' + MU.EXERCISES[d.ex[r.ei + 1].id].short : 'Repos';
-  muRest(lastSet ? 180 : MU.REST[r.s.t], next);
+  const rest = r.s.rest != null ? r.s.rest : (lastSet ? 180 : MU.REST[r.s.t]);
+  muRest(rest, next);
 }
 async function muFinish() {
   const m = st.mu, d = m.draft;
@@ -1843,11 +1850,16 @@ async function muFinish() {
   const res = MU.finish(m, d.type, d, date, uid());
   m.log.push(res.entry);
   m.ex = res.next;
+  m.acc = res.acc;
   m.draft = null; st.muType = null;
   muRestStop();
   await saveMu();
   render();
   const rows = Object.keys(res.entry.ex).map(id => {
+    if (MU.EXERCISES[id].acc) {
+      const a = m.acc, t = id === 'mil' ? `${muFr(a.mil.kg)} kg × ${a.mil.reps + 1}` : id === 'inc' ? `${muFr(a.mil.kg)} kg × ${a.inc.reps + 1}` : `${muFr(a.ois.kg)} kg × ${a.ois.reps} par bras`;
+      return `<tr><td><b>${esc(MU.EXERCISES[id].short)}</b></td><td colspan="2">${esc(t)}<br><small class="muted">${esc((res.why[id] || {}).acc || '')}</small></td></tr>`;
+    }
     const x = m.ex[id], w = res.why[id];
     return `<tr><td><b>${esc(MU.EXERCISES[id].short)}</b><br><small class="muted">1RM estimé ${fr1(res.entry.ex[id].e1rm)} kg</small></td>${d.type === 'lourd' ? `<td>${esc(muKg(id, x.top.kg))} × ${x.top.reps}<br><small class="muted">${esc(w.top)}</small></td><td>${x.back.sets} × ${x.back.reps} à ${esc(muKg(id, x.back.kg))}<br><small class="muted">${esc(w.back)}</small></td>` : `<td>3 × 8 à ${esc(muKg(id, x.vol.kg))}<br><small class="muted">${esc(w.vol)}</small></td>`}</tr>`;
   }).join('');
@@ -1859,12 +1871,13 @@ async function muFinish() {
 function muOpenEntry(id) {
   const e = st.mu.log.find(x => x.id === id); if (!e) return;
   openDialog(`<div class="dh"><div><div class="small muted">${esc(cap(Z.frDate(e.date)))}</div><h2>${esc(MU.TYPES[e.type].name)}</h2></div><button class="x" data-act="close" aria-label="Fermer">×</button></div>
-    <div class="db">${Object.keys(e.ex).map(xid => `<div><h3>${esc(MU.EXERCISES[xid].name)}</h3><p class="small muted">1RM estimé ${fr1(e.ex[xid].e1rm)} kg</p><ul class="musets">${e.ex[xid].sets.map(s => `<li>${esc(SETN[s.t])} : ${esc(MU.setTxt(Object.assign({}, s, { kg: s.kg })))}</li>`).join('')}</ul></div>`).join('')}
+    <div class="db">${Object.keys(e.ex).map(xid => `<div><h3>${esc(MU.EXERCISES[xid].name)}</h3>${e.ex[xid].e1rm ? `<p class="small muted">1RM estimé ${fr1(e.ex[xid].e1rm)} kg</p>` : ''}<ul class="musets">${e.ex[xid].sets.map(s => `<li>${esc(SETN[s.t])} : ${esc(MU.setTxt(Object.assign({}, s, { kg: s.kg })))}</li>`).join('')}</ul></div>`).join('')}
     <div class="row"><button class="btn quiet" data-act="mu-del" data-id="${esc(e.id)}">Supprimer cette séance</button><button class="btn" data-act="close">Fermer</button></div></div>`);
 }
 async function muSubmit(f) {
   const fd = new FormData(f), m = st.mu;
   m.bw = num(fd.get('bw'), m.bw); m.trac = !!fd.get('trac'); m.zom = !!fd.get('zom'); m.zomVia = fd.get('zomvia') === 'alarm' ? 'alarm' : 'clock';
+  m.acc.on = !!fd.get('accon'); m.acc.mil.kg = Math.max(1, num(fd.get('acc-mk'), m.acc.mil.kg)); m.acc.ois.kg = Math.max(0.5, num(fd.get('acc-ok'), m.acc.ois.kg));
   for (const id of MU.ORDER) {
     const x = m.ex[id];
     x.top = { kg: Math.max(0, num(fd.get(id + '-tk'), x.top.kg)), reps: Math.max(1, Math.round(num(fd.get(id + '-tr'), x.top.reps))) };
@@ -2073,5 +2086,5 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); st.installEvt = ev; renderStatus(); });
 window.addEventListener('appinstalled', () => { st.installEvt = null; renderStatus(); toast('Appli installée : retrouve-la sur ton écran d’accueil.'); });
 
-initStore().then(async () => { if (MU.seed(st.mu)) await saveMu(); route(); renderBt(); renderStatus(); });
+initStore().then(async () => { const s1 = MU.seed(st.mu), s2 = MU.seed2(st.mu); if (s1 || s2) await saveMu(); route(); renderBt(); renderStatus(); });
 }

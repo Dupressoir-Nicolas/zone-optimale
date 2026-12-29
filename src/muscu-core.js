@@ -27,17 +27,28 @@ const EXERCISES = {
     def: { top: { kg: 15, reps: 3 }, back: { kg: 5, reps: 6, sets: 2 } }
   }
 };
+/* Finisher épaules, à la fin des séances lourde et volume : militaire, puis incliné 30 s après avec les mêmes haltères, puis oiseau bras par bras */
+EXERCISES.mil = { name: 'Développé militaire haltères (banc à 80°)', short: 'Militaire', lest: false, acc: true, steps: [7, 9.5, 12, 14.5, 17, 19.5, 22, 24.5, 27, 29.5], tempo: 'Max reps, arrête quand la technique casse. Puis 30 s de repos.' };
+EXERCISES.inc = { name: 'Développé incliné haltères (banc à 30°), mêmes haltères', short: 'Incliné', lest: false, acc: true, tempo: 'Enchaîne 30 s après le militaire, max reps.' };
+EXERCISES.ois = { name: 'Oiseau buste penché, un bras à la fois', short: 'Oiseau', lest: false, acc: true, tempo: 'Penché en avant, coude légèrement fléchi, monte le bras sur le côté sans élan. Max reps par bras.' };
+const ACC = ['mil', 'inc', 'ois'];
 const ORDER = ['dips', 'dc', 'trac'];          // toujours les dips avant le développé couché
 const VOLUME = { sets: 3, reps: 8 };
-const REST = { top: 210, back: 150, vol: 120, warm: 60 };
+const REST = { top: 210, back: 150, vol: 120, warm: 60, acc: 60 };
 const TYPES = {
   lourd: { name: 'Séance lourde', day: 'lundi', rule: 'Jamais à l’échec : garde 1 à 2 reps en réserve sur chaque série.' },
   volume: { name: 'Séance volume', day: 'vendredi', rule: '3 séries de 8 à environ 70 % de ton max, 1 à 2 reps en réserve. L’échec n’est toléré que sur la dernière série.' }
 };
 
+function normAcc(a) {
+  a = a && typeof a === 'object' ? a : {};
+  const n = (v, d) => (Number.isFinite(+v) && +v > 0 ? +v : d);
+  const g = k => a[k] || {};
+  return { on: a.on !== false, mil: { kg: n(g('mil').kg, 17), reps: Math.round(n(g('mil').reps, 5)) }, inc: { reps: Math.round(n(g('inc').reps, 6)) }, ois: { kg: n(g('ois').kg, 2.5), reps: Math.round(n(g('ois').reps, 10)) } };
+}
 function norm(o) {
   o = o && typeof o === 'object' ? o : {};
-  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null, seeded: !!o.seeded, zom: !!o.zom, zomVia: o.zomVia === 'alarm' ? 'alarm' : 'clock' };
+  const out = { bw: +o.bw > 30 ? +o.bw : 66.6, trac: o.trac !== false, ex: {}, log: Array.isArray(o.log) ? o.log.filter(e => e && e.id && e.date) : [], draft: o.draft && o.draft.ex ? o.draft : null, seeded: !!o.seeded, seeded2: !!o.seeded2, zom: !!o.zom, zomVia: o.zomVia === 'alarm' ? 'alarm' : 'clock', acc: normAcc(o.acc) };
   for (const id of ORDER) {
     const d = EXERCISES[id].def, s = (o.ex && o.ex[id]) || {};
     const t = s.top || {}, b = s.back || {};
@@ -116,7 +127,11 @@ function plan(m, type) {
     }
     const warm = type === 'lourd' ? warmup(m, id) : [EXERCISES[id].lest ? { kg: 0, reps: 8 } : { kg: half(x.vol.kg * 0.6), reps: 8 }];
     return { id, warm, sets };
-  });
+  }).concat(m.acc && m.acc.on ? [
+    { id: 'mil', warm: [], sets: [{ t: 'acc', kg: m.acc.mil.kg, reps: m.acc.mil.reps + 1, rest: 30, label: 'Max reps' }] },
+    { id: 'inc', warm: [], sets: [{ t: 'acc', kg: m.acc.mil.kg, reps: m.acc.inc.reps + 1, rest: 60, label: 'Max reps' }] },
+    { id: 'ois', warm: [], sets: [{ t: 'acc', kg: m.acc.ois.kg, reps: m.acc.ois.reps, rest: 15, label: 'Bras gauche' }, { t: 'acc', kg: m.acc.ois.kg, reps: m.acc.ois.reps, label: 'Bras droit' }] }
+  ] : []);
 }
 
 /* Charge supérieure pour un exercice */
@@ -158,9 +173,27 @@ function nextBack(m, id, done, newTop) {
 function finish(m, type, draft, date, id) {
   const entry = { id, date, type, ts: Date.now(), bw: m.bw, ex: {} };
   const next = JSON.parse(JSON.stringify(m.ex)), why = {};
+  const acc = JSON.parse(JSON.stringify(m.acc || normAcc({})));
   for (const ex of draft.ex) {
     const sets = ex.sets.filter(s => s.done && s.reps > 0).map(s => ({ t: s.t, kg: +s.kg || 0, reps: +s.reps, rir: s.rir == null || s.rir === '' ? null : +s.rir }));
     if (!sets.length) continue;
+    if (EXERCISES[ex.id].acc) {
+      entry.ex[ex.id] = { sets, e1rm: ex.id === 'ois' ? null : Math.max(...sets.map(x => e1rm(x.kg, x.reps))) };
+      const s0 = sets[0];
+      if (ex.id === 'mil') {
+        // double progression : à 8 reps, haltères plus lourds et retour vers 5
+        const up = EXERCISES.mil.steps.find(x => x > s0.kg + 0.01);
+        if (s0.reps >= 8 && up) { acc.mil = { kg: up, reps: 4 }; why.mil = { acc: '8 reps atteintes : haltères plus lourds.' }; }
+        else { acc.mil = { kg: s0.kg, reps: s0.reps }; why.mil = { acc: 'Vise une rep de plus.' }; }
+      } else if (ex.id === 'inc') {
+        acc.inc = { reps: s0.reps }; why.inc = { acc: 'Vise une rep de plus.' };
+      } else if (ex.id === 'ois') {
+        const lo = Math.min(...sets.map(x => x.reps));
+        if (lo >= 15) { acc.ois = { kg: r2(s0.kg + 1.25), reps: 10 }; why.ois = { acc: '15 reps par bras : +1,25 kg.' }; }
+        else { acc.ois = { kg: s0.kg, reps: lo + 1 }; why.ois = { acc: 'Vise une rep de plus par bras.' }; }
+      }
+      continue;
+    }
     const best = Math.max(...sets.map(s => e1rm(total(m, ex.id, s.kg), s.reps)));
     entry.ex[ex.id] = { sets, e1rm: best };
     if (type === 'lourd') {
@@ -180,7 +213,7 @@ function finish(m, type, draft, date, id) {
       why[ex.id] = { vol: nv.why };
     }
   }
-  return { entry, next, why };
+  return { entry, next, why, acc };
 }
 
 /* Séance proposée aujourd'hui : lourde du lundi au jeudi tant qu'elle n'est pas faite, volume ensuite */
@@ -219,9 +252,20 @@ function seed(m) {
   m.seeded = true;
   return true;
 }
+const HISTORY2 = { date: '2026-12-29', ex: { mil: [S('acc', 17, 5, 0)], inc: [S('acc', 17, 6, 0)] } };
+function seed2(m) {
+  if (m.seeded2) return false;
+  const ex = {};
+  for (const k of Object.keys(HISTORY2.ex)) ex[k] = { sets: HISTORY2.ex[k], e1rm: Math.max(...HISTORY2.ex[k].map(x => e1rm(x.kg, x.reps))) };
+  const same = m.log.filter(e => e.date === HISTORY2.date).sort((a, b) => b.ts - a.ts)[0];
+  if (same) Object.assign(same.ex, ex);
+  else m.log.push({ id: 'hist-' + HISTORY2.date + '-epaules', date: HISTORY2.date, type: 'lourd', ts: Date.parse(HISTORY2.date + 'T18:00:00'), bw: m.bw, hist: true, note: '', ex });
+  m.seeded2 = true;
+  return true;
+}
 
 const setTxt = s => (s.kg ? fr(s.kg) + ' kg' : 'PDC') + ' × ' + s.reps + (s.rir != null ? ' (RIR ' + (s.rir >= 3 ? '3+' : s.rir) + ')' : '');
 
-return { HISTORY, seed, volStart, volCap, nextVol, EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
+return { HISTORY, seed, seed2, ACC, normAcc, volStart, volCap, nextVol, EXERCISES, ORDER, TYPES, VOLUME, REST, norm, exList, total, e1rm, warmup, plan, nextTop, nextBack, finish, suggest, stepUp, fr, setTxt };
 })();
 if (typeof module !== 'undefined') module.exports = MU;
