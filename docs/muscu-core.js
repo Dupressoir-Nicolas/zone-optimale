@@ -28,9 +28,9 @@ const EXERCISES = {
   }
 };
 /* Finisher épaules, à la fin des séances lourde et volume : militaire, puis incliné 30 s après avec les mêmes haltères, puis oiseau bras par bras */
-EXERCISES.mil = { name: 'Développé militaire haltères (banc à 80°)', short: 'Militaire', lest: false, acc: true, steps: [7, 9.5, 12, 14.5, 17, 19.5, 22, 24.5, 27, 29.5], tempo: 'Max reps, arrête quand la technique casse. Puis 30 s de repos.' };
-EXERCISES.inc = { name: 'Développé incliné haltères (banc à 30°), mêmes haltères', short: 'Incliné', lest: false, acc: true, tempo: 'Enchaîne 30 s après le militaire, max reps.' };
-EXERCISES.ois = { name: 'Oiseau buste penché, un bras à la fois', short: 'Oiseau', lest: false, acc: true, tempo: 'Penché en avant, coude légèrement fléchi, monte le bras sur le côté sans élan. Max reps par bras.' };
+EXERCISES.mil = { name: 'Développé militaire haltères (banc à 80°)', short: 'Militaire', lest: false, acc: true, steps: [7, 9.5, 12, 14.5, 17, 19.5, 22, 24.5, 27, 29.5], tempo: 'Jusqu’à l’échec, technique propre. Puis 30 s de repos.' };
+EXERCISES.inc = { name: 'Développé incliné haltères (banc à 30°), mêmes haltères', short: 'Incliné', lest: false, acc: true, tempo: 'Enchaîne 30 s après le militaire, jusqu’à l’échec.' };
+EXERCISES.ois = { name: 'Oiseau buste penché, un bras à la fois', short: 'Oiseau', lest: false, acc: true, steps: [2.5, 4.5, 7, 9.5, 12], tempo: 'Penché en avant, coude légèrement fléchi, monte le bras sur le côté sans élan. Jusqu’à l’échec, par bras.' };
 const ACC = ['mil', 'inc', 'ois'];
 const ORDER = ['dips', 'dc', 'trac'];          // toujours les dips avant le développé couché
 const VOLUME = { sets: 3, reps: 8 };
@@ -189,7 +189,8 @@ function finish(m, type, draft, date, id) {
         acc.inc = { reps: s0.reps }; why.inc = { acc: 'Vise une rep de plus.' };
       } else if (ex.id === 'ois') {
         const lo = Math.min(...sets.map(x => x.reps));
-        if (lo >= 15) { acc.ois = { kg: r2(s0.kg + 1.25), reps: 10 }; why.ois = { acc: '15 reps par bras : +1,25 kg.' }; }
+        const up = EXERCISES.ois.steps.find(x => x > s0.kg + 0.01);
+        if (lo >= 15 && up) { acc.ois = { kg: up, reps: 10 }; why.ois = { acc: '15 reps par bras : haltère plus lourd.' }; }
         else { acc.ois = { kg: s0.kg, reps: lo + 1 }; why.ois = { acc: 'Vise une rep de plus par bras.' }; }
       }
       continue;
@@ -252,11 +253,12 @@ function seed(m) {
   m.seeded = true;
   return true;
 }
-const HISTORY2 = { date: '2026-12-29', ex: { mil: [S('acc', 17, 5, 0)], inc: [S('acc', 17, 6, 0)] } };
+const HISTORY2 = { date: '2026-12-29', ex: { mil: [S('acc', 17, 5, 0)], inc: [S('acc', 17, 6, 0)], ois: [S('acc', 2.5, 15), S('acc', 2.5, 15)] } };
 function seed2(m) {
   if (m.seeded2) return false;
   const ex = {};
-  for (const k of Object.keys(HISTORY2.ex)) ex[k] = { sets: HISTORY2.ex[k], e1rm: Math.max(...HISTORY2.ex[k].map(x => e1rm(x.kg, x.reps))) };
+  for (const k of Object.keys(HISTORY2.ex)) ex[k] = { sets: HISTORY2.ex[k], e1rm: k === 'ois' ? null : Math.max(...HISTORY2.ex[k].map(x => e1rm(x.kg, x.reps))) };
+  if (m.acc && m.acc.ois.kg === 2.5 && m.acc.ois.reps === 10) m.acc.ois = { kg: 4.5, reps: 10 };
   const same = m.log.filter(e => e.date === HISTORY2.date).sort((a, b) => b.ts - a.ts)[0];
   if (same) Object.assign(same.ex, ex);
   else m.log.push({ id: 'hist-' + HISTORY2.date + '-epaules', date: HISTORY2.date, type: 'lourd', ts: Date.parse(HISTORY2.date + 'T18:00:00'), bw: m.bw, hist: true, note: '', ex });

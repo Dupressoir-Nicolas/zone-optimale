@@ -1739,7 +1739,7 @@ function muRestTick() {
   } else b.classList.remove('go');
 }
 function muSetRow(id, ei, si, s, type) {
-  const rule = s.t === 'acc' ? 'max reps, technique propre' : s.t === 'top' ? 'RIR 1 à 2' : s.t === 'back' ? 'RIR 1 à 2' : s.last ? 'échec toléré' : 'pas d’échec';
+  const rule = s.t === 'acc' ? 'jusqu’à l’échec' : s.t === 'top' ? 'RIR 1 à 2' : s.t === 'back' ? 'RIR 1 à 2' : s.last ? 'échec toléré' : 'pas d’échec';
   const n = s.label ? s.label : s.t === 'top' ? 'Top set' : s.t === 'back' ? 'Backoff ' + si : 'Série ' + (si + 1);
   return `<div class="muset${s.done ? ' done' : ''}${s.t === 'top' ? ' top' : ''}" data-e="${ei}" data-s="${si}">
     <div class="mulab"><b>${esc(n)}</b><small>${esc(rule)}</small></div>
@@ -1794,7 +1794,7 @@ function renderMuscu() {
       <div class="grid2"><label class="f">Poids de corps (kg)<input name="bw" type="number" inputmode="decimal" step="0.1" min="30" max="200" value="${m.bw}"></label>
       <label class="f mucheck"><span><input type="checkbox" name="trac"${m.trac ? ' checked' : ''}> Tractions lestées dans les séances</span></label></div>
       <fieldset><legend>Finisher épaules (fin de séance)</legend>
-        <label class="f mucheck"><span><input type="checkbox" name="accon"${m.acc.on ? ' checked' : ''}> Ajouter militaire, incliné et oiseau à la fin des séances</span></label>
+        <label class="f mucheck"><span><input type="checkbox" name="accon"${m.acc.on ? ' checked' : ''}> Ajouter militaire, incliné et oiseau à la fin des séances (jusqu’à l’échec)</span></label>
         <div class="grid2"><label class="f">Militaire et incliné, kg / haltère<input name="acc-mk" type="number" inputmode="decimal" step="0.25" min="1" value="${m.acc.mil.kg}"></label>
         <label class="f">Oiseau, kg<input name="acc-ok" type="number" inputmode="decimal" step="0.25" min="0.5" value="${m.acc.ois.kg}"></label></div>
       </fieldset>
